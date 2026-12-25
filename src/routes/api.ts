@@ -7,7 +7,7 @@ import { QRCodeEncoder } from '../utils/qrcode.ts';
 import { randomBytes } from 'node:crypto';
 import { editCustomer, editStaff, exportCustomers, documentDownload, evidenceDownload, activationPdf } from '../dossier.ts';
 import { readableEvidence, createBilling, billingValues } from '../subscriptions.ts';
-import { initOperations, canEnroll, qrId, qrAccess, handleOperationsAction, publicBase } from '../operations.ts';
+import { initOperations, canEnroll, qrId, qrAccess, handleOperationsAction, publicBase, requestPasswordReset, completePasswordReset } from '../operations.ts';
 
 // Helper to parse JSON body
 export async function parseJsonBody(req: IncomingMessage): Promise<any> {
@@ -161,6 +161,16 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
   // ==========================================
   // 2. AUTHENTICATION (STAFF & ADMIN ONLY)
   // ==========================================
+  if (pathname === '/api/auth/forgot-password' && method === 'POST') {
+    const limit=RateLimiter.check('forgot:'+clientIp,8,15*60*1000);
+    if(!limit.allowed){sendJson(res,429,{error:'Please wait before requesting another reset.'});return true;}
+    try{const body=await parseJsonBody(req);sendJson(res,200,requestPasswordReset(body.identifier));}catch{sendJson(res,400,{error:'Unable to record the request. Try again later.'});}return true;
+  }
+  if (pathname === '/api/auth/reset-password' && method === 'POST') {
+    const limit=RateLimiter.check('reset:'+clientIp,10,15*60*1000);
+    if(!limit.allowed){sendJson(res,429,{error:'Please wait before attempting another reset.'});return true;}
+    try{const body=await parseJsonBody(req);sendJson(res,200,completePasswordReset(body.token,body.password));}catch(e:any){sendJson(res,400,{error:e.message||'Unable to reset password.'});}return true;
+  }
   if (pathname === '/api/auth/login' && method === 'POST') {
     try {
       const body = await parseJsonBody(req);
@@ -412,7 +422,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
 
         // Reserve existing printed code; emergency access is not active until approval.
         const qrToken = tokens[i];
-        const assigned=db.prepare('UPDATE qr_inventory SET vehicle_id=? WHERE token=? AND vehicle_id IS NULL AND retired=0').run(vehicleDbId,qrToken);
+        const assigned=db.prepare('UPDATE qr_inventory SET vehicle_id=?,assigned_at=CURRENT_TIMESTAMP,assigned_by=? WHERE token=? AND vehicle_id IS NULL AND retired=0').run(vehicleDbId,currentUser.id,qrToken);
         if(assigned.changes!==1)throw Error('QR ID has already been assigned.');
         const qrRes = db.prepare(`
           INSERT INTO qr_codes (vehicle_id, public_token, status, generated_by_user_id)
@@ -661,7 +671,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
     if(!current){sendJson(res,404,{error:'Staff member not found.'});return true;}
     const newActive = current?.is_active === 1 ? 0 : 1;
     db.prepare("UPDATE users SET is_active = ? WHERE id = ? AND role='staff'").run(newActive, staffId);
-    db.prepare('DELETE FROM auth_sessions WHERE user_id=?').run(staffId);
+    db.prepare('DELETE FROM auth_sessions WHERE user_id=?').run(staffId);db.prepare('DELETE FROM password_reset_tokens WHERE user_id=?').run(staffId);
     sendJson(res, 200, { success: true, is_active: newActive });
     return true;
   }

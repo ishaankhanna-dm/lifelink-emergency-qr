@@ -178,7 +178,7 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
     const customerMatch=pathname.match(/^\/customer\/(\d+)(\/edit)?$/);
     if(customerMatch){
       if(!currentUser){res.writeHead(302,{Location:'/login'});res.end();return;}
-      const d=renderDossier(currentUser,Number(customerMatch[1]),Boolean(customerMatch[2]));
+      const d=renderDossier(currentUser,Number(customerMatch[1]),Boolean(customerMatch[2]),publicBase(url));
       res.writeHead(d.status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'});
       res.end(d.status===200?renderLayout(customerMatch[2]?'Edit customer':'Customer dossier',d.html,pathname,currentUser):d.html);return;
     }

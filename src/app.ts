@@ -1,3 +1,4 @@
+import { handleCms } from './cms.ts';
 import { isAdmin } from './workspace.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import fs from 'node:fs';
@@ -66,6 +67,7 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
     const url = new URL(req.url || '/', `${proto}://${host}`);
     const pathname = url.pathname;
 
+    if (await handleCms(req,res,url)) return;
     // 1. Static Asset Serving (/assets/...)
     if (pathname.startsWith('/assets/')) {
       const safeRelative = path.normalize(pathname).replace(/^(\.\.(\/|\\|$))+/, '');
@@ -260,3 +262,4 @@ function escapeRecord(value:any):any {
   if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,escapeRecord(v)]));
   return value;
 }
+

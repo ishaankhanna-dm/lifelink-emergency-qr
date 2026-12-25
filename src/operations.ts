@@ -147,7 +147,7 @@ export function handleOperationsAction(user:Operator|null,path:string,body:any){
   }catch(e:any){return {status:400,data:{error:e.message||'Action failed.'}};}
 }
 
-export function resetIdentity(token:unknown){if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))return null;return Database.get().prepare("SELECT u.full_name name,u.mobile_number username FROM password_reset_tokens p JOIN users u ON u.id=p.user_id WHERE p.token_hash=? AND p.expires_at>? AND p.used_at IS NULL AND u.role IN ('staff','manager') AND u.is_active=1 AND u.removed_at IS NULL").get(resetHash(token),Date.now())||null;}
+export function resetIdentity(token:unknown){if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))return null;return Database.get().prepare("SELECT u.full_name name,u.mobile_number username FROM password_reset_tokens p JOIN users u ON u.id=p.user_id WHERE p.token_hash=? AND p.expires_at>? AND p.used_at IS NULL AND u.role IN ('staff','manager','admin') AND u.is_active=1 AND u.removed_at IS NULL").get(resetHash(token),Date.now())||null;}
 const resetHash=(token:string)=>createHash('sha256').update(token).digest('hex');
 export function requestPasswordReset(identifier:unknown){
   const db=Database.get(),input=typeof identifier==='string'?identifier.trim().slice(0,254):'';
@@ -159,7 +159,7 @@ export function requestPasswordReset(identifier:unknown){
 }
 export function completePasswordReset(token:unknown,password:unknown){
   if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token)||typeof password!=='string'||password.length<12||password.length>128)throw Error('Enter a valid reset link and a password of 12–128 characters.');
-  const db=Database.get();return tx(()=>{const row=db.prepare("SELECT p.user_id,u.full_name,u.mobile_number FROM password_reset_tokens p JOIN users u ON u.id=p.user_id WHERE p.token_hash=? AND p.expires_at>? AND p.used_at IS NULL AND u.role IN ('staff','manager') AND u.is_active=1 AND u.removed_at IS NULL").get(resetHash(token),Date.now()) as Row|undefined;
+  const db=Database.get();return tx(()=>{const row=db.prepare("SELECT p.user_id,u.full_name,u.mobile_number FROM password_reset_tokens p JOIN users u ON u.id=p.user_id WHERE p.token_hash=? AND p.expires_at>? AND p.used_at IS NULL AND u.role IN ('staff','manager','admin') AND u.is_active=1 AND u.removed_at IS NULL").get(resetHash(token),Date.now()) as Row|undefined;
   if(!row)throw Error('This reset link is invalid, expired or already used. Contact Super Admin for a fresh link.');
   const hash=Security.hashPassword(password);db.prepare('UPDATE users SET password_hash=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(hash,row.user_id);db.prepare('UPDATE password_reset_tokens SET used_at=? WHERE user_id=?').run(Date.now(),row.user_id);db.prepare('UPDATE password_reset_requests SET completed_at=? WHERE user_id=?').run(Date.now(),row.user_id);db.prepare('DELETE FROM auth_sessions WHERE user_id=?').run(row.user_id);db.prepare('INSERT INTO activity_logs(user_id,action,entity_type,entity_id,details) VALUES(?,?,?,?,?)').run(row.user_id,'password_reset_completed','staff',String(row.user_id),'Password reset completed');return {success:true,username:row.mobile_number,name:row.full_name,message:'Password updated. Sign in using your existing mobile number and new password.'};});
 }

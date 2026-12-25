@@ -1,5 +1,5 @@
 import {ownerOperationalIdentity,ownerCookie} from '../cms.ts';
-import {scannerOtpAction,scannerAllowed} from '../scanner.ts';
+import {scannerOtpAction,scannerAllowed,scannerVerifyPath,scannerProfileViewed,scannerCsv} from '../scanner.ts';
 import { isAdmin, customerAllowed, markNotifications, csvHeader, importCustomers, logActivity } from '../workspace.ts';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Database } from '../db/database.ts';
@@ -148,6 +148,9 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
 
   const db = Database.get();
   initOperations();
+
+  // Scanner trail exports are restricted to administrators and the Owner.
+  if(pathname==='/api/admin/scanner-export'){const user=getAuthenticatedUser(req);if(!isAdmin(user)){sendJson(res,403,{error:'Administrator privilege required.'});return true;}if(method!=='GET'){sendJson(res,405,{error:'Method not allowed.'});return true;}try{const report=scannerCsv(url.searchParams);logActivity(user.id,'scanner_export','scanner_tracking','all','Exported '+report.count+' scanner tracking rows (filtered CSV).');res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="lifelink-scanner-tracking.csv"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});res.end(report.csv);}catch(e:any){sendJson(res,400,{error:e.message||'Export unavailable.'});}return true;}
 
   // Confidential editing and exports: enforce the role at the API boundary.
   const editMatch=pathname.match(/^\/api\/admin\/customer\/(\d+)\/edit$/);
@@ -765,7 +768,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
     const publicToken = scanMatch[1];
     const inactive=qrAccess(publicToken);
     if(inactive){sendJson(res,inactive.status==='not_found'?404:410,inactive);return true;}
-    res.setHeader('Cache-Control','private, no-store');if(!scannerAllowed(req,publicToken)){sendJson(res,403,{error:'Mobile verification required.',path:'/emergency/'+publicToken});return true;}
+    res.setHeader('Cache-Control','private, no-store');if(!scannerAllowed(req,publicToken)){sendJson(res,403,{error:'Mobile verification required.',path:scannerVerifyPath(publicToken)});return true;}
     const userAgent = req.headers['user-agent'] || 'Bystander Smartphone';
     const lat = url.searchParams.get('lat') ? parseFloat(url.searchParams.get('lat')!) : undefined;
     const lng = url.searchParams.get('lng') ? parseFloat(url.searchParams.get('lng')!) : undefined;
@@ -787,6 +790,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
       return true;
     }
 
+    scannerProfileViewed(req,publicToken);
     sendJson(res, 200, result);
     return true;
   }

@@ -1,5 +1,5 @@
 import { handleCms } from './cms.ts';
-import { scannerInit, scannerAllowed, renderScannerGate } from './scanner.ts';
+import { scannerInit, scannerAllowed, renderScannerGate, scannerVerifyPath, scannerProfileViewed } from './scanner.ts';
 import { isAdmin } from './workspace.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import fs from 'node:fs';
@@ -109,6 +109,10 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
     // Current logged-in user check
     const currentUser = getAuthenticatedUser(req);
 
+    // Separate identity route; QR stickers continue pointing at the canonical emergency URL.
+    const verifyMatch=pathname.match(/^\/scan\/verify\/([A-Za-z0-9-]{8,100})$/);
+    if(verifyMatch){const token=verifyMatch[1];res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');if(qrAccess(token)||scannerAllowed(req,token)){res.writeHead(303,{Location:'/emergency/'+token});res.end();return;}res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(renderLayout('Verify scanner mobile',renderScannerGate(token),pathname,null));return;}
+
     // 4. Emergency Scan Route (/emergency/:token or /scan/:token) - Zero login required
     const emergencyMatch = pathname.match(/^\/(emergency|scan)\/([A-Za-z0-9\-]+)$/);
     if (emergencyMatch) {
@@ -119,13 +123,14 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
       res.setHeader('Cache-Control','private, no-store');
       res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');
       const inactive=qrAccess(token);
-      if(!inactive&&!scannerAllowed(req,token)){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(renderLayout('Verify scanner mobile',renderScannerGate(token),pathname,null));return;}
+      if(!inactive&&!scannerAllowed(req,token)){res.writeHead(303,{Location:scannerVerifyPath(token)});res.end();return;}
       const result = inactive || EmergencyService.getPublicEmergencyData(token, {
         ip: clientIp,
         userAgent,
         action: 'viewed'
       });
 
+      if(!inactive&&result.status==='valid')scannerProfileViewed(req,token);
       // Escape data before rendering and avoid interpolating a contact name into inline JS.
       const bodyHtml = renderEmergencyScanPage(escapeRecord(result), token).replace(/onclick="logHelperAction\('([^']*)', '([^']*)', '[^"]*'\)"/g, 'onclick="logHelperAction(\'$1\', \'$2\', \'contact\')"');
       const vehicleName = 'data' in result && result.data?.vehicle ? `${esc(result.data.vehicle.registrationNumber)} Emergency Assistance` : 'Emergency Portal';

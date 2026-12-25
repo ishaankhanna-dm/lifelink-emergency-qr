@@ -5,8 +5,9 @@ import { EmergencyService } from '../services/emergency.ts';
 import { GeoService } from '../services/geo.ts';
 import { QRCodeEncoder } from '../utils/qrcode.ts';
 import { randomBytes } from 'node:crypto';
-import { editCustomer, editStaff, exportCustomers, documentDownload } from '../dossier.ts';
-import { initOperations, canEnroll, qrId, qrAccess, handleOperationsAction } from '../operations.ts';
+import { editCustomer, editStaff, exportCustomers, documentDownload, evidenceDownload, activationPdf } from '../dossier.ts';
+import { readableEvidence, createBilling, billingValues } from '../subscriptions.ts';
+import { initOperations, canEnroll, qrId, qrAccess, handleOperationsAction, publicBase } from '../operations.ts';
 
 // Helper to parse JSON body
 export async function parseJsonBody(req: IncomingMessage): Promise<any> {
@@ -14,7 +15,7 @@ export async function parseJsonBody(req: IncomingMessage): Promise<any> {
     let body = '';
     req.on('data', chunk => {
       body += chunk;
-      if (body.length > 2e6) { // 2MB for base64 image previews
+      if (body.length > 4e6) { // 2MB for base64 image previews
         reject(new Error('Payload too large'));
       }
     });
@@ -106,16 +107,21 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
   // Confidential editing and exports: enforce the role at the API boundary.
   const editMatch=pathname.match(/^\/api\/admin\/customer\/(\d+)\/edit$/);
   const staffEdit=pathname.match(/^\/api\/admin\/staff\/(\d+)\/edit$/);
+  const evidenceMatch=pathname.match(/^\/api\/admin\/evidence\/(\d+)\/(vehicle|rc)$/);
+  const activationMatch=pathname.match(/^\/api\/admin\/activation\/(\d+)$/);
   const docMatch=pathname.match(/^\/api\/admin\/document\/(\d+)\/(front|back)$/);
-  if(((editMatch||staffEdit)&&method==='POST')||((pathname==='/api/admin/export'||docMatch)&&method==='GET')){
+  if(((editMatch||staffEdit)&&method==='POST')||((pathname==='/api/admin/export'||docMatch||evidenceMatch||activationMatch)&&method==='GET')){
     const user=getAuthenticatedUser(req);
     if(!user||user.role!=='admin'){sendJson(res,403,{error:'Super Admin privilege required.'});return true;}
     try{
       if(editMatch||staffEdit){const body=await parseJsonBody(req);sendJson(res,200,editMatch?editCustomer(user,Number(editMatch[1]),body):editStaff(user,Number(staffEdit![1]),body));return true;}
+      if(activationMatch){const data=activationPdf(Number(activationMatch[1]),publicBase(url));if(!data){sendJson(res,409,{error:'No approved active vehicle QR.'});return true;}res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="LIFE-LINK-activation.pdf"','Cache-Control':'private, no-store'});res.end(data);return true;}
+      if(evidenceMatch){const f=evidenceDownload(Number(evidenceMatch[1]),evidenceMatch[2]);if(!f){sendJson(res,404,{error:'Photo not stored.'});return true;}res.writeHead(200,{'Content-Type':f.mime,'Content-Disposition':'inline','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});res.end(f.bytes);return true;}
       if(docMatch){const f=documentDownload(Number(docMatch[1]),docMatch[2]);if(!f){sendJson(res,404,{error:'Attachment not stored.'});return true;}res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="document-'+docMatch[1]+'-'+docMatch[2]+'.'+f.ext+'"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});res.end(f.bytes);return true;}
       const ids=(url.searchParams.get('ids')||'').split(',').map(Number);
-      const bytes=exportCustomers(user,ids);
-      res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="lifelink-confidential-customers.zip"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});res.end(bytes);return true;
+      const format=url.searchParams.get('format')||'zip';if(!['zip','csv','pdf'].includes(format))throw Error('Unknown export format.');
+      const bytes=exportCustomers(user,ids,publicBase(url),format);const ext=format==='csv'?'csv':format==='pdf'&&ids.length===1?'pdf':'zip';
+      res.writeHead(200,{'Content-Type':ext==='pdf'?'application/pdf':ext==='csv'?'text/csv; charset=utf-8':'application/zip','Content-Disposition':'attachment; filename="lifelink-confidential-customers.'+ext+'"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});res.end(bytes);return true;
     }catch(e:any){sendJson(res,400,{error:e.message||'Operation failed.'});return true;}
   }
 
@@ -243,6 +249,8 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
         return true;
       }
 
+      billingValues(payment);
+      if(!vehicles.every(v=>readableEvidence(v.photoBase64)&&readableEvidence(v.rcPhotoBase64))){sendJson(res,400,{error:'Readable vehicle and RC images are required for each vehicle (minimum 640 x 480).'});return true;}
       const tokens=vehicles.map(v=>qrId(v.qrId));
       if(tokens.some(t=>!t)||new Set(tokens).size!==tokens.length){sendJson(res,400,{error:'Enter a distinct pre-printed QR ID for each vehicle.'});return true;}
       if(!vehicles.every(v=>[v.registrationNumber,v.brand,v.model,v.colour].every(x=>typeof x==='string'&&x.trim()))){sendJson(res,400,{error:'Enter complete vehicle details.'});return true;}
@@ -347,6 +355,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
               currentUser.id
             );
         const vehicleDbId = Number(vRes.lastInsertRowid);
+        db.prepare("UPDATE vehicles SET photo_url=?,rc_photo_url=?,evidence_required=1,photo_review_status='pending',rc_review_status='pending' WHERE id=?").run(v.photoBase64,v.rcPhotoBase64,vehicleDbId);
 
         // Emergency Profile for this vehicle
         db.prepare(`
@@ -419,23 +428,8 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
         `).run(vehicleDbId, qrDbId);
       }
 
-      // 4. Insert Service Record
-      if (payment) {
-        db.prepare(`
-          INSERT INTO service_records (
-            customer_id, plan_name, service_amount, discount, payment_status, payment_method, transaction_ref, recorded_by_user_id
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(
-          customerDbId,
-          payment.planName || 'PREMIUM',
-          payment.amount || 999,
-          payment.discount || 0,
-          payment.status || 'paid',
-          payment.method || 'UPI / Card',
-          payment.transactionRef || '',
-          currentUser.id
-        );
-      }
+      // 4. Billing term begins only on approval.
+      createBilling(customerDbId,currentUser.id,payment);
 
       // 5. Activity Audit Log
       db.prepare(`

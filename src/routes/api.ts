@@ -35,7 +35,7 @@ function issueCaptcha(){
   const token=Buffer.concat([iv,cipher.getAuthTag(),encrypted]).toString('base64url');
   return {token,image:captchaPng(code),expires};
 }
-function consumeCaptcha(token:unknown,answer:unknown){
+export function consumeCaptcha(token:unknown,answer:unknown){
   if(typeof token!=='string'||token.length>512||typeof answer!=='string'||!/^[0-9]{4}$/.test(answer))return false;
   try {
     const buf=Buffer.from(token,'base64url');if(buf.length<40)return false;
@@ -872,3 +872,4 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
 
   return false;
 }
+

@@ -1,3 +1,4 @@
+import { isAdmin, customerAllowed, markNotifications, csvHeader, importCustomers, logActivity } from '../workspace.ts';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Database } from '../db/database.ts';
 import { Security, OTPStore, RateLimiter } from '../utils/crypto.ts';
@@ -5,9 +6,9 @@ import { EmergencyService } from '../services/emergency.ts';
 import { GeoService } from '../services/geo.ts';
 import { QRCodeEncoder } from '../utils/qrcode.ts';
 import { randomBytes } from 'node:crypto';
-import { editCustomer, editStaff, exportCustomers, documentDownload, evidenceDownload, activationPdf } from '../dossier.ts';
+import { editCustomer, editStaff, exportCustomers, documentDownload, evidenceDownload, activationPdf, attachment, uploadPendingEvidence } from '../dossier.ts';
 import { readableEvidence, createBilling, billingValues } from '../subscriptions.ts';
-import { initOperations, canEnroll, qrId, qrAccess, handleOperationsAction, publicBase, requestPasswordReset, completePasswordReset } from '../operations.ts';
+import { initOperations, canEnroll, qrId, qrAccess, handleOperationsAction, publicBase, requestPasswordReset, completePasswordReset, resetIdentity } from '../operations.ts';
 
 // Helper to parse JSON body
 export async function parseJsonBody(req: IncomingMessage): Promise<any> {
@@ -66,7 +67,7 @@ export function getAuthenticatedUser(req: IncomingMessage): { id: number; role: 
     SELECT s.user_id, u.role, s.expires_at, u.full_name, u.mobile_number, u.permissions
     FROM auth_sessions s
     JOIN users u ON s.user_id = u.id
-    WHERE s.token = ? AND s.expires_at > ? AND u.is_active = 1 AND u.role IN ('admin','staff')
+    WHERE s.token = ? AND s.expires_at > ? AND u.is_active = 1 AND u.role IN ('admin','staff','manager') AND u.removed_at IS NULL
   `).get(token, Date.now()) as any;
 
   if (!session) return null;
@@ -112,7 +113,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
   const docMatch=pathname.match(/^\/api\/admin\/document\/(\d+)\/(front|back)$/);
   if(((editMatch||staffEdit)&&method==='POST')||((pathname==='/api/admin/export'||docMatch||evidenceMatch||activationMatch)&&method==='GET')){
     const user=getAuthenticatedUser(req);
-    if(!user||user.role!=='admin'){sendJson(res,403,{error:'Super Admin privilege required.'});return true;}
+    if(!isAdmin(user)||(staffEdit&&user.role!=='admin')){sendJson(res,403,{error:'Administrator privilege required.'});return true;}
     try{
       if(editMatch||staffEdit){const body=await parseJsonBody(req);sendJson(res,200,editMatch?editCustomer(user,Number(editMatch[1]),body):editStaff(user,Number(staffEdit![1]),body));return true;}
       if(activationMatch){const data=activationPdf(Number(activationMatch[1]),publicBase(url));if(!data){sendJson(res,409,{error:'No approved active vehicle QR.'});return true;}res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="LIFE-LINK-activation.pdf"','Cache-Control':'private, no-store'});res.end(data);return true;}
@@ -125,9 +126,22 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
     }catch(e:any){sendJson(res,400,{error:e.message||'Operation failed.'});return true;}
   }
 
+  if(pathname.startsWith('/api/workspace/')){
+    const user=getAuthenticatedUser(req);if(!user){sendJson(res,403,{error:'Sign in required.'});return true;}
+    try{
+      if(pathname==='/api/workspace/notifications/read'&&method==='POST'){markNotifications(user);sendJson(res,200,{success:true});return true;}
+      if(pathname==='/api/workspace/upload-photo'&&method==='POST'){const b=await parseJsonBody(req);sendJson(res,200,uploadPendingEvidence(user,Number(b.id),b.kind,b.photo));return true;}
+      if(pathname==='/api/workspace/import-template'&&method==='GET'){res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="lifelink-import-template.csv"','Cache-Control':'private,no-store'});res.end(csvHeader+'\r\n');return true;}
+      if(pathname==='/api/workspace/import'&&method==='POST'){const b=await parseJsonBody(req);sendJson(res,201,importCustomers(user,b.csv));return true;}
+      if(pathname==='/api/workspace/export'&&method==='GET'){const ids=(url.searchParams.get('ids')||'').split(',').map(Number),format=url.searchParams.get('format')||'zip';if(!['zip','csv','pdf'].includes(format))throw Error('Unknown export format.');if(ids.some(id=>!customerAllowed(user,id))){sendJson(res,403,{error:'A selected record is not accessible.'});return true;}const bytes=exportCustomers(user,ids,publicBase(url),format),ext=format==='csv'?'csv':format==='pdf'&&ids.length===1?'pdf':'zip';res.writeHead(200,{'Content-Type':ext==='pdf'?'application/pdf':ext==='csv'?'text/csv; charset=utf-8':'application/zip','Content-Disposition':'attachment; filename="lifelink-customer-export.'+ext+'"','Cache-Control':'private,no-store','X-Content-Type-Options':'nosniff'});res.end(bytes);return true;}
+      const a=pathname.match(/^\/api\/workspace\/attachment\/(customer|vehicle|document)\/(\d+)\/(photo|vehicle|rc|front|back)$/);if(a&&method==='GET'){const f=attachment(user,a[1],Number(a[2]),a[3]);if(!f){sendJson(res,404,{error:'Attachment unavailable.'});return true;}res.writeHead(200,{'Content-Type':f.mime,'Content-Disposition':(url.searchParams.get('download')==='1'?'attachment':'inline')+'; filename="attachment-'+a[2]+'-'+a[3]+'.'+f.ext+'"','Cache-Control':'private,no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"});res.end(f.bytes);return true;}
+      sendJson(res,404,{error:'Unknown workspace action.'});return true;
+    }catch(e:any){sendJson(res,400,{error:e.message||'Workspace request failed.'});return true;}
+  }
+
   if (pathname.startsWith('/api/operations/') && method === 'POST') {
     const user = getAuthenticatedUser(req);
-    if (!user || user.role !== 'admin') { sendJson(res,403,{error:'Super Admin privilege required.'}); return true; }
+    if (!isAdmin(user)) { sendJson(res,403,{error:'Super Admin privilege required.'}); return true; }
     try {
       const out=handleOperationsAction(user,pathname,await parseJsonBody(req));
       sendJson(res,out.status,out.data);
@@ -150,6 +164,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
         INSERT INTO customer_enquiries (full_name, mobile_number, city, vehicle_type, message, status)
         VALUES (?, ?, ?, ?, ?, 'new')
       `).run(fullName.trim(), mobileNumber.trim(), city || 'Mumbai', vehicleType || 'Car', message || '');
+      logActivity(null,'create_enquiry','enquiry',null,'New sticker enquiry received');
       sendJson(res, 201, { success: true, message: 'Thank you! A LIFE-LINK safety representative will contact you shortly.' });
       return true;
     } catch (e: any) {
@@ -166,6 +181,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
     if(!limit.allowed){sendJson(res,429,{error:'Please wait before requesting another reset.'});return true;}
     try{const body=await parseJsonBody(req);sendJson(res,200,requestPasswordReset(body.identifier));}catch{sendJson(res,400,{error:'Unable to record the request. Try again later.'});}return true;
   }
+  if(pathname==='/api/auth/reset-identity'&&method==='POST'){try{const body=await parseJsonBody(req),identity=resetIdentity(body.token);sendJson(res,identity?200:400,identity||{error:'This reset link is invalid, expired or used.'});}catch{sendJson(res,400,{error:'Invalid reset link.'});}return true;}
   if (pathname === '/api/auth/reset-password' && method === 'POST') {
     const limit=RateLimiter.check('reset:'+clientIp,10,15*60*1000);
     if(!limit.allowed){sendJson(res,429,{error:'Please wait before attempting another reset.'});return true;}
@@ -182,7 +198,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
         FROM users WHERE mobile_number = ?
       `).get(cleanPhone) as any;
 
-      if (!user || typeof password !== 'string' || !['admin','staff'].includes(user.role) || !Security.verifyPassword(password, user.password_hash)) {
+      if (!user || typeof password !== 'string' || !['admin','staff','manager'].includes(user.role) || !Security.verifyPassword(password, user.password_hash)) {
         sendJson(res, 401, { error: 'Invalid mobile number or password.' });
         return true;
       }
@@ -192,6 +208,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
         return true;
       }
 
+      logActivity(user.id,'login','account',String(user.id),'Signed in to LIFE-LINK');
       const sessionToken = Security.generateSessionToken();
       const expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
       db.prepare('INSERT INTO auth_sessions (token, user_id, role, expires_at) VALUES (?, ?, ?, ?)').run(
@@ -218,6 +235,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
     const authHeader = req.headers['authorization'];
     if (authHeader && authHeader.startsWith('Bearer ')) token = authHeader.substring(7).trim();
     if (!token) token = req.headers.cookie?.match(/(?:^|;\s*)lifelink_session=([^;]+)/)?.[1] || '';
+    const loggingUser=getAuthenticatedUser(req);if(loggingUser)logActivity(loggingUser.id,'logout','account',String(loggingUser.id),'Signed out of LIFE-LINK');
     if (token) db.prepare('DELETE FROM auth_sessions WHERE token = ?').run(token);
     res.setHeader('Set-Cookie', 'lifelink_session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT');
     sendJson(res, 200, { success: true, message: 'Signed out successfully.' });
@@ -270,7 +288,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
         if(!available||db.prepare('SELECT id FROM qr_codes WHERE public_token=?').get(token))throw Error('QR ID is unavailable, already assigned, retired, or not generated by Super Admin: '+token);
       }
       const customerCode = 'LL-CUST-'+randomBytes(8).toString('hex').toUpperCase();
-      const workflowStatus=currentUser.role==='admin'&&body.workflowStatus==='draft'?'draft':'pending';
+      const workflowStatus=isAdmin(currentUser)&&body.workflowStatus==='draft'?'draft':'pending';
 
       // 1. Insert Customer Record
       const custRes = db.prepare(`
@@ -474,7 +492,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
     }
     const vehicleId = parseInt(installMatch[1], 10);
     const owner=db.prepare('SELECT c.created_by_user_id,c.workflow_status FROM vehicles v JOIN customers c ON c.id=v.customer_id WHERE v.id=?').get(vehicleId) as any;
-    if(!owner || owner.workflow_status==='trash' || (user.role!=='admin'&&(owner.created_by_user_id!==user.id||!user.permissions.includes('mark_installed')))){sendJson(res,403,{error:'Not authorized for this vehicle.'});return true;}
+    if(!owner || owner.workflow_status==='trash' || (!isAdmin(user)&&(owner.created_by_user_id!==user.id||!user.permissions.includes('mark_installed')))){sendJson(res,403,{error:'Not authorized for this vehicle.'});return true;}
     const body = await parseJsonBody(req);
     const status = body.status || 'installed';
 
@@ -511,8 +529,8 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
       return true;
     }
 
-    const allowed=user.role==='admin'?'1=1':"c.created_by_user_id=? AND c.workflow_status!='trash'";
-    const scope=user.role==='admin'?[]:[user.id];
+    const allowed=isAdmin(user)?'1=1':"c.created_by_user_id=? AND c.workflow_status!='trash'";
+    const scope=isAdmin(user)?[]:[user.id];
     const totalCustomers = (db.prepare('SELECT count(*) as c FROM customers c WHERE '+allowed).get(...scope) as any).c;
     const totalVehicles = (db.prepare('SELECT count(*) as c FROM vehicles v JOIN customers c ON c.id=v.customer_id WHERE '+allowed).get(...scope) as any).c;
     const installedStickers = (db.prepare("SELECT count(*) as c FROM sticker_installations s JOIN vehicles v ON v.id=s.vehicle_id JOIN customers c ON c.id=v.customer_id WHERE s.status='installed' AND "+allowed).get(...scope) as any).c;
@@ -600,7 +618,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
     const staff = db.prepare(`
       SELECT id, full_name, mobile_number, email, permissions, is_active, created_at
       FROM users
-      WHERE role = 'staff'
+      WHERE role IN ('staff','manager') AND removed_at IS NULL
       ORDER BY id DESC
     `).all() as any[];
 
@@ -642,7 +660,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
       return true;
     }
     const body = await parseJsonBody(req);
-    const { fullName, mobileNumber, password, email, permissions } = body;
+    const { fullName, mobileNumber, password, email } = body;const role=body.role==='manager'?'manager':'staff';
     if (typeof fullName!=='string'||!fullName.trim()||fullName.length>100||typeof mobileNumber!=='string'||!/^\d{10}$/.test(mobileNumber)||typeof password!=='string'||password.length<8||password.length>128) {
       sendJson(res, 400, { error: 'Enter a name, 10 digit mobile number and password of at least 8 characters.' });
       return true;
@@ -652,10 +670,11 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
     const permJson = JSON.stringify(['add_customer', 'view_customer', 'upload_docs', 'mark_installed', 'view_scans']);
     db.prepare(`
       INSERT INTO users (full_name, mobile_number, email, password_hash, role, permissions, is_active, created_by_user_id)
-      VALUES (?, ?, ?, ?, 'staff', ?, 1, ?)
-    `).run(fullName.trim(), mobileNumber.trim(), email || null, passHash, permJson, user.id);
+      VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+    `).run(fullName.trim(), mobileNumber.trim(), email || null, passHash, role, permJson, user.id);
 
-    sendJson(res, 201, { success: true, message: 'Staff member created successfully.' });
+    logActivity(user.id,'create_staff','staff',mobileNumber,'Created '+(role==='manager'?'administrator':'staff')+' account: '+fullName.trim());
+    sendJson(res, 201, { success: true, message: 'Account created successfully.' });
     return true;
   }
 
@@ -672,6 +691,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
     const newActive = current?.is_active === 1 ? 0 : 1;
     db.prepare("UPDATE users SET is_active = ? WHERE id = ? AND role='staff'").run(newActive, staffId);
     db.prepare('DELETE FROM auth_sessions WHERE user_id=?').run(staffId);db.prepare('DELETE FROM password_reset_tokens WHERE user_id=?').run(staffId);
+    logActivity(user.id,newActive?'resume_staff':'pause_staff','staff',String(staffId),'Login access changed');
     sendJson(res, 200, { success: true, is_active: newActive });
     return true;
   }
@@ -685,6 +705,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
     }
     const qrId = parseInt(adminRevokeMatch[1], 10);
     db.prepare("UPDATE qr_codes SET status = 'revoked', revoked_at = CURRENT_TIMESTAMP WHERE id = ?").run(qrId);
+    logActivity(user.id,'revoke_qr','qr',String(qrId),'QR code revoked');
     sendJson(res, 200, { success: true, message: 'QR code revoked.' });
     return true;
   }

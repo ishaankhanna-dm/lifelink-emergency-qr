@@ -55,6 +55,24 @@ export function renderLoginPage(): string {
         </button>
       </form>
 
+      <button id="forgot-toggle" type="button" onclick="openForgot()" class="w-full text-center text-sm font-bold text-red-600 dark:text-red-400 hover:underline">Forgot password?</button>
+      <form id="forgot-form" class="hidden rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3" onsubmit="forgotPassword(event)">
+        <h3 class="font-black">Request a password reset</h3>
+        <p class="text-sm text-slate-500">Enter your registered email address or mobile number. A verified Super Admin or system owner will handle the request.</p>
+        <label class="block text-sm font-bold">Registered email or mobile<input required maxlength="254" name="identifier" autocomplete="username" class="mt-1 w-full border border-slate-300 rounded-xl p-3 bg-slate-50 dark:bg-slate-800"></label>
+        <button class="w-full py-3 bg-red-600 text-white rounded-xl font-bold text-sm">Request reset</button>
+        <p id="forgot-status" role="status" class="text-sm"></p>
+        <button type="button" onclick="closeForgot()" class="text-sm font-bold text-red-600">Back to sign in</button>
+      </form>
+      <form id="reset-form" class="hidden rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3" onsubmit="finishPasswordReset(event)">
+        <h3 class="font-black text-lg">Set a new password</h3><p class="text-sm text-slate-500">This secure link is valid once, for 30 minutes. Your username remains unchanged.</p>
+        <label class="block text-sm font-bold">New password (12+ characters)<input required name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" class="w-full border rounded-xl bg-slate-50 dark:bg-slate-800 p-3 mt-1"></label>
+        <label class="block text-sm font-bold">Confirm new password<input required name="confirm" type="password" minlength="12" maxlength="128" autocomplete="new-password" class="w-full border rounded-xl bg-slate-50 dark:bg-slate-800 p-3 mt-1"></label>
+        <div class="flex flex-wrap items-center gap-3"><button type="button" onclick="generateNewPassword()" class="rounded-lg border border-slate-300 p-2 text-sm font-bold">Generate strong password</button><label class="text-sm"><input type="checkbox" onchange="showNewPassword(this.checked)"> Show password</label></div>
+        <button class="w-full bg-red-600 py-3 rounded-xl font-bold text-white">Update password</button><p id="reset-status" role="status" class="text-sm"></p>
+        <button type="button" onclick="cancelReset()" class="text-sm text-red-600 font-bold">Back to sign in</button>
+      </form>
+
       <!-- Customer Notice Box -->
       <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed text-center">
         <strong>Are you a Vehicle Owner / Customer?</strong><br>
@@ -65,6 +83,15 @@ export function renderLoginPage(): string {
   </div>
 
   <script>
+    let passwordResetToken='';
+    function openForgot(){document.getElementById('login-form').classList.add('hidden');document.getElementById('forgot-toggle').classList.add('hidden');document.getElementById('forgot-form').classList.remove('hidden');}
+    function closeForgot(){document.getElementById('forgot-form').classList.add('hidden');document.getElementById('login-form').classList.remove('hidden');document.getElementById('forgot-toggle').classList.remove('hidden');}
+    function showNewPassword(show){document.querySelectorAll('#reset-form input[name="password"],#reset-form input[name="confirm"]').forEach(el=>el.type=show?'text':'password');}
+    function generateNewPassword(){const chars='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%_-';const bytes=crypto.getRandomValues(new Uint8Array(20));const password=Array.from(bytes,b=>chars[b%chars.length]).join('');document.querySelectorAll('#reset-form input[name="password"],#reset-form input[name="confirm"]').forEach(el=>el.value=password);document.getElementById('reset-status').textContent='Strong password generated. Show it briefly or let your password manager save it.';}
+    function cancelReset(){passwordResetToken='';document.getElementById('reset-form').reset();showNewPassword(false);document.getElementById('reset-form').classList.add('hidden');closeForgot();}
+    async function forgotPassword(e){e.preventDefault();const status=document.getElementById('forgot-status'),button=e.target.querySelector('button[type="submit"]')||e.target.querySelector('button');button.disabled=true;try{const res=await fetch('/api/auth/forgot-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identifier:new FormData(e.target).get('identifier')})});const data=await res.json();status.textContent=data.message||data.error;}catch{status.textContent='Unable to connect. Try again later.'}finally{button.disabled=false;}}
+    async function finishPasswordReset(e){e.preventDefault();const fd=new FormData(e.target),status=document.getElementById('reset-status'),button=e.target.querySelector('button');if(fd.get('password')!==fd.get('confirm')){status.textContent='Passwords do not match.';return;}button.disabled=true;try{const res=await fetch('/api/auth/reset-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:passwordResetToken,password:fd.get('password')})});const d=await res.json();if(!res.ok){status.textContent=d.error||'Reset failed';return;}passwordResetToken='';alert(d.message);cancelReset();}catch{status.textContent='Unable to connect.'}finally{button.disabled=false;}}
+    const resetFragment=new URLSearchParams(location.hash.slice(1)).get('reset');if(resetFragment&&/^[a-f0-9]{64}$/.test(resetFragment)){passwordResetToken=resetFragment;history.replaceState(null,'',location.pathname);document.getElementById('login-form').classList.add('hidden');document.getElementById('forgot-toggle').classList.add('hidden');document.getElementById('reset-form').classList.remove('hidden');}
     function fillDemo(phone, pass) {
       document.getElementById('login-phone').value = phone;
       document.getElementById('login-password').value = pass;

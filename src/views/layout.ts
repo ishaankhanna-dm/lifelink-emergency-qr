@@ -122,6 +122,7 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
           </div>
         </a>
 
+        ${user ? `<form action="${user.role==='admin'?'/admin':'/staff'}" method="get" class="hidden lg:flex flex-1 max-w-md items-center gap-1.5 min-w-0"><input type="hidden" name="tab" value="qr-lookup"><input required name="qr" type="search" aria-label="Search barcode ID" placeholder="Search barcode / QR ID" class="w-full min-w-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm px-3 py-2"><button class="shrink-0 font-bold rounded-xl bg-red-600 text-white px-3 py-2 text-sm">Search</button></form>` : ''}
         <!-- Desktop Navigation Links -->
         <nav class="${user ? 'hidden' : 'hidden xl:flex'} items-center gap-5 text-sm font-semibold text-slate-600 dark:text-slate-300">
           <a href="/#how-it-works" class="hover:text-red-600 dark:hover:text-red-400 transition">How It Works</a>
@@ -173,7 +174,7 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
         </div>
       </div>
     </div>
-  ${!user ? `<details class="xl:hidden border-t border-slate-100 dark:border-slate-800 px-4 py-2"><summary class="cursor-pointer text-sm font-semibold text-slate-700 dark:text-slate-200">Explore LIFE-LINK</summary><nav class="grid grid-cols-2 sm:grid-cols-3 gap-2 py-3 text-sm"><a href="/#how-it-works">How it works</a><a href="/#features">Features</a><a href="/#privacy">Privacy</a><a href="/#sticker">Vehicle sticker</a><a href="/#pricing">Pricing</a><button onclick="openEnquiryModal()" class="text-red-600 font-bold text-left">Get sticker</button></nav></details>` : ''}
+  ${user ? `<form action="${user.role==='admin'?'/admin':'/staff'}" method="get" class="lg:hidden flex gap-2 px-4 pb-3"><input type="hidden" name="tab" value="qr-lookup"><input required name="qr" type="search" aria-label="Search barcode ID" placeholder="Search barcode / QR ID" class="grow min-w-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm"><button class="shrink-0 rounded-xl bg-red-600 px-3 py-2 text-sm font-bold text-white">Search</button></form>` : `<details class="xl:hidden border-t border-slate-100 dark:border-slate-800 px-4 py-2"><summary class="cursor-pointer text-sm font-semibold text-slate-700 dark:text-slate-200">Explore LIFE-LINK</summary><nav class="grid grid-cols-2 sm:grid-cols-3 gap-2 py-3 text-sm"><a href="/#how-it-works">How it works</a><a href="/#features">Features</a><a href="/#privacy">Privacy</a><a href="/#sticker">Vehicle sticker</a><a href="/#pricing">Pricing</a><button onclick="openEnquiryModal()" class="text-red-600 font-bold text-left">Get sticker</button></nav></details>`}
   </header>
   ` : ''}
 

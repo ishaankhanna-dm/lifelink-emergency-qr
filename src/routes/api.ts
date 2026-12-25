@@ -1,3 +1,4 @@
+import {ownerOperationalIdentity,ownerCookie} from '../cms.ts';
 import { isAdmin, customerAllowed, markNotifications, csvHeader, importCustomers, logActivity } from '../workspace.ts';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Database } from '../db/database.ts';
@@ -84,7 +85,8 @@ export function sendJson(res: ServerResponse, status: number, data: any) {
 }
 
 // Authenticate session from Authorization header or Cookie
-export function getAuthenticatedUser(req: IncomingMessage): { id: number; role: string; name: string; phone: string; permissions: string[] } | null {
+export function getAuthenticatedUser(req: IncomingMessage): { id: number; role: string; name: string; phone: string; permissions: string[]; owner?: boolean } | null {
+  const owner=ownerOperationalIdentity(req);if(owner)return owner;
   const db = Database.get();
   let token = '';
 
@@ -280,7 +282,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
     if (!token) token = req.headers.cookie?.match(/(?:^|;\s*)lifelink_session=([^;]+)/)?.[1] || '';
     const loggingUser=getAuthenticatedUser(req);if(loggingUser)logActivity(loggingUser.id,'logout','account',String(loggingUser.id),'Signed out of LIFE-LINK');
     if (token) db.prepare('DELETE FROM auth_sessions WHERE token = ?').run(token);
-    res.setHeader('Set-Cookie', 'lifelink_session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT');
+    if(loggingUser?.owner){ownerCookie(res,true);const ownerClear=res.getHeader('Set-Cookie') as string;res.setHeader('Set-Cookie',[ownerClear,'lifelink_session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT']);}else res.setHeader('Set-Cookie', 'lifelink_session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT');
     sendJson(res, 200, { success: true, message: 'Signed out successfully.' });
     return true;
   }

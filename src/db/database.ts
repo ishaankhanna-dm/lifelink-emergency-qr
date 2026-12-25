@@ -423,7 +423,7 @@ export class Database {
     const db = this.instance!;
 
     // Check if Super Admin exists
-    const adminCheck = db.prepare("SELECT count(*) as count FROM users WHERE role = 'admin'").get() as { count: number };
+    const adminCheck = db.prepare("SELECT count(*) as count FROM users WHERE role = 'admin' OR mobile_number='9999999999'").get() as { count: number };
     let adminId = 1;
 
     if (adminCheck.count === 0) {
@@ -435,7 +435,7 @@ export class Database {
       `).run(adminPass);
       adminId = Number(adminRes.lastInsertRowid);
     } else {
-      const a = db.prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1").get() as any;
+      const a = db.prepare("SELECT id FROM users WHERE role = 'admin' OR mobile_number='9999999999' ORDER BY CASE WHEN mobile_number='9999999999' THEN 0 ELSE 1 END LIMIT 1").get() as any;
       adminId = a.id;
     }
 

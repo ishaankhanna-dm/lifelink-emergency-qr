@@ -142,7 +142,7 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
     // 6. Sign In Page (/login)
     if (pathname === '/login' || pathname === '/password-reset') {
       if (currentUser && pathname==='/login') {
-        res.writeHead(302, { Location: isAdmin(currentUser) ? '/admin' : '/staff' });
+        res.writeHead(302, { Location: currentUser.owner?'/owner':isAdmin(currentUser) ? '/admin' : '/staff' });
         res.end();
         return;
       }
@@ -219,8 +219,8 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
         res.end();
         return;
       }
-      const bodyHtml = renderOperations(currentUser,url);
-      const fullHtml = renderLayout('Superadmin Operations Center', bodyHtml, pathname, currentUser);
+      const bodyHtml = (currentUser.owner?'<div class="max-w-7xl mx-auto px-4 pt-4 flex flex-wrap gap-2 items-center"><a class="px-4 py-2 rounded-xl bg-red-600 text-white font-bold" href="/owner">← Owner Studio</a><span class="text-sm font-bold">Website Owner · Full operational control</span></div>':'')+renderOperations(currentUser,url);
+      const fullHtml = renderLayout(currentUser.owner?'Owner Operations Center':'Superadmin Operations Center', bodyHtml, pathname, currentUser);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(fullHtml);
       return;

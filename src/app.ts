@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import fs from 'node:fs';
+import { timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { handleApiRoute, getAuthenticatedUser } from './routes/api.ts';
 import { renderLayout } from './views/layout.ts';
@@ -31,6 +32,28 @@ const MIME_TYPES: Record<string, string> = {
 };
 
 export async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  // Private Vercel demo: protect every request before DB access or routing.
+  if (process.env.VERCEL || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LIFELINK_DEMO_PASSWORD) {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    const password = process.env.LIFELINK_DEMO_PASSWORD;
+    if (!password) {
+      res.statusCode = 503;
+      res.end('Private LIFE-LINK demo is not configured.');
+      return;
+    }
+    const hdr = req.headers.authorization;
+    const expected = Buffer.from('Basic ' + Buffer.from('demo:' + password).toString('base64'));
+    const actual = Buffer.from(typeof hdr === 'string' ? hdr : '');
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+      res.setHeader('WWW-Authenticate', 'Basic realm="LIFE-LINK private demo", charset="UTF-8"');
+      res.statusCode = 401;
+      res.end('Private demo: sign in to continue. Do not use real customer data.');
+      return;
+    }
+    delete req.headers.authorization;
+  }
+
   try {
     // Ensure database is initialized
     Database.get();
@@ -65,7 +88,7 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
       const svg = QRCodeEncoder.generateSVG(scanUrl, { size: 300, color: '#0F172A' });
       res.writeHead(200, {
         'Content-Type': 'image/svg+xml; charset=utf-8',
-        'Cache-Control': 'public, max-age=3600'
+        'Cache-Control': 'private, no-store'
       });
       res.end(svg);
       return;

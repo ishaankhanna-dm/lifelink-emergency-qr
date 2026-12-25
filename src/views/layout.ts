@@ -5,7 +5,7 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
 <html lang="en" class="h-full antialiased">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${title} | LIFE-LINK Emergency Vehicle QR Platform</title>
   <meta name="description" content="LIFE-LINK — India's Organization-Managed Emergency Vehicle QR Safety Platform.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2220%22 fill=%22%23DC2626%22/><path d=%22M50 20 L50 80 M20 50 L80 50%22 stroke=%22white%22 stroke-width=%2214%22 stroke-linecap=%22round%22/></svg>">
@@ -56,7 +56,7 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Teko:wght@600;700&display=swap" rel="stylesheet">
 
   <style>
-    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    html {scroll-padding-top:80px;} body {overflow-x:hidden;} a,button,input,select,textarea { -webkit-tap-highlight-color: transparent; } @media(max-width:640px){main input,main select,main textarea{font-size:16px!important;} main button,main a.rounded-xl{min-height:40px;} .portal-brand {font-size:16px;} } body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
     .plate-font { font-family: 'Teko', sans-serif; letter-spacing: 2px; }
     @media print {
       body * { visibility: hidden; }
@@ -87,7 +87,7 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
   ${!isEmergencyPage ? `
   <!-- Top Global Alert Banner -->
   <div class="bg-gradient-to-r from-red-600 to-rose-700 text-white text-xs md:text-sm font-medium py-2 px-4 shadow-sm">
-    <div class="max-w-7xl mx-auto flex items-center justify-between">
+    <div class="max-w-7xl mx-auto flex flex-wrap gap-2 items-center justify-between">
       <div class="flex items-center space-x-2">
         <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-white text-red-700 uppercase tracking-wide">Emergency 24x7</span>
         <span class="hidden sm:inline">All-India Emergency Dial: <strong>112</strong> | Ambulance: <strong>108</strong></span>
@@ -105,25 +105,25 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
   <!-- Main Navigation Header -->
   <header class="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 transition-colors">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="flex items-center justify-between h-16">
+      <div class="flex items-center justify-between gap-3 min-h-[72px] py-3">
         <!-- Logo -->
-        <a href="/" class="flex items-center space-x-3 group">
-          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-red-600 to-red-700 flex items-center justify-center text-white shadow-md shadow-red-500/20 group-hover:scale-105 transition-transform">
+        <a href="/" class="flex items-center gap-2 sm:gap-3 group shrink-0">
+          <div class="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-gradient-to-br from-red-600 to-red-700 flex items-center justify-center text-white shadow-md shadow-red-500/20 group-hover:scale-105 transition-transform">
             <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
             </svg>
           </div>
           <div>
             <div class="flex items-center space-x-1.5">
-              <span class="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">LIFE<span class="text-red-600">-LINK</span></span>
-              <span class="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">Safety QR</span>
+              <span class="portal-brand text-lg sm:text-xl whitespace-nowrap font-extrabold tracking-tight text-slate-900 dark:text-white">LIFE<span class="text-red-600">-LINK</span></span>
+              <span class="hidden sm:inline text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">Safety QR</span>
             </div>
-            <p class="text-[10px] text-slate-500 dark:text-slate-400 -mt-0.5 hidden sm:block">Emergency Vehicle QR Safety Platform</p>
+            <p class="text-[10px] text-slate-500 dark:text-slate-400 -mt-0.5 hidden lg:block">Emergency Vehicle QR Safety Platform</p>
           </div>
         </a>
 
         <!-- Desktop Navigation Links -->
-        <nav class="hidden md:flex items-center space-x-7 text-sm font-semibold text-slate-600 dark:text-slate-300">
+        <nav class="${user ? 'hidden' : 'hidden xl:flex'} items-center gap-5 text-sm font-semibold text-slate-600 dark:text-slate-300">
           <a href="/#how-it-works" class="hover:text-red-600 dark:hover:text-red-400 transition">How It Works</a>
           <a href="/#features" class="hover:text-red-600 dark:hover:text-red-400 transition">Features</a>
           <a href="/#privacy" class="hover:text-red-600 dark:hover:text-red-400 transition">Privacy &amp; Security</a>
@@ -139,7 +139,7 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
         </nav>
 
         <!-- Right Side Controls: Theme Toggle + User Actions -->
-        <div class="flex items-center space-x-3">
+        <div class="flex items-center gap-2 shrink-0">
           
           <!-- Modern Light / Dark Toggle Button -->
           <button onclick="toggleTheme()" id="theme-toggle-btn" title="Toggle Light / Dark Mode" class="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition flex items-center justify-center">
@@ -153,7 +153,7 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
             <div class="flex items-center space-x-2">
               <a href="${user.role === 'admin' ? '/admin' : '/staff'}" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white dark:bg-slate-800 hover:bg-slate-800 transition flex items-center gap-1.5 shadow-sm">
                 <svg class="w-3.5 h-3.5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
-                <span>${user.role === 'admin' ? 'Admin Center' : 'Staff Dashboard'}</span>
+                <span>${user.role === 'admin' ? 'Admin' : 'Staff'}</span>
               </a>
               <a href="/customer/new" class="px-3 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition shadow-sm hidden sm:inline-flex items-center gap-1">
                 + Register Customer
@@ -164,28 +164,29 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
             </div>
           ` : `
             <a href="/login" class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
-              Staff / Admin Sign In
+              Sign In
             </a>
-            <button onclick="openEnquiryModal()" class="bg-red-600 hover:bg-red-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-sm shadow-red-600/30 transition">
+            <button onclick="openEnquiryModal()" class="hidden sm:inline-flex bg-red-600 hover:bg-red-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-sm shadow-red-600/30 transition">
               Get Safety Sticker
             </button>
           `}
         </div>
       </div>
     </div>
+  ${!user ? `<details class="xl:hidden border-t border-slate-100 dark:border-slate-800 px-4 py-2"><summary class="cursor-pointer text-sm font-semibold text-slate-700 dark:text-slate-200">Explore LIFE-LINK</summary><nav class="grid grid-cols-2 sm:grid-cols-3 gap-2 py-3 text-sm"><a href="/#how-it-works">How it works</a><a href="/#features">Features</a><a href="/#privacy">Privacy</a><a href="/#sticker">Vehicle sticker</a><a href="/#pricing">Pricing</a><button onclick="openEnquiryModal()" class="text-red-600 font-bold text-left">Get sticker</button></nav></details>` : ''}
   </header>
   ` : ''}
 
   <!-- Main View Slot -->
-  <main class="flex-1 ${!isEmergencyPage ? 'pb-16' : ''}">
+  <main class="flex-1 ${!isEmergencyPage ? 'pb-6 sm:pb-10' : ''}">
     ${bodyContent}
   </main>
 
   ${!isEmergencyPage ? `
   <!-- Footer -->
-  <footer class="bg-slate-900 text-slate-300 pt-16 pb-12 border-t border-slate-800 text-sm">
+  ${user ? `<footer class="bg-slate-900 text-white px-4 py-6"><div class="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-4"><div><p class="font-black text-lg">LIFE-LINK</p><p class="text-xs text-slate-300">Protected operations workspace · sample data only</p></div><div class="flex flex-wrap gap-3 text-sm"><a href="${user.role==='admin'?'/admin':'/staff'}">Dashboard</a><a href="/">Website</a><span class="text-slate-300">Emergency: 112</span></div><p class="text-xs text-slate-400 w-full border-t border-slate-700 pt-2">&copy; 2026 LIFE-LINK Emergency Vehicle Safety System.</p></div></footer>` : `<footer class="bg-slate-900 text-slate-300 pt-10 pb-7 border-t border-slate-800 text-sm">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="grid grid-cols-1 md:grid-cols-4 gap-8 mb-12">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8 mb-8">
         <div class="space-y-4">
           <div class="flex items-center space-x-2 text-white font-extrabold text-lg">
             <div class="w-8 h-8 rounded-lg bg-red-600 flex items-center justify-center text-white">
@@ -197,10 +198,7 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
             "One Scan. One Life. One Connection."<br>
             Organization-Managed Emergency Vehicle QR Safety Platform. Empowering first responders with immediate verified medical access while strictly protecting vehicle owner privacy.
           </p>
-          <div class="pt-2 text-xs text-slate-400">
-            <span class="text-emerald-400 font-semibold">● 256-bit Encrypted</span> &nbsp;|&nbsp; 
-            <span class="text-slate-300 font-semibold">DPDP Privacy Compliant</span>
-          </div>
+          <p class="text-xs text-slate-400">Protected demo · use sample data only.</p>
         </div>
 
         <div>
@@ -219,8 +217,8 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
           <h4 class="text-white font-semibold text-sm mb-3 uppercase tracking-wider">Internal Portals &amp; Demos</h4>
           <ul class="space-y-2 text-xs text-slate-400">
             <li><a href="/login" class="hover:text-white transition">Staff &amp; Admin Login</a></li>
-            <li><a href="/admin" class="hover:text-white transition">Superadmin Control Center (Demo: 9999999999)</a></li>
-            <li><a href="/staff" class="hover:text-white transition">Staff Registration Portal (Demo: 9876543211)</a></li>
+            <li><a href="/admin" class="hover:text-white transition">Super Admin Center</a></li>
+            <li><a href="/staff" class="hover:text-white transition">Staff Registration Portal</a></li>
             <li><a href="/emergency/LL-DEMO-MH02-SAFE" class="hover:text-white transition">Sample Scan: MH 02 CL 4022 (Car)</a></li>
             <li><a href="/emergency/LL-DEMO-DL01-SAFE" class="hover:text-white transition">Sample Scan: DL 01 AB 1234 (SUV)</a></li>
           </ul>
@@ -247,7 +245,7 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
         <p class="mt-2 sm:mt-0">Designed &amp; engineered for high-reliability roadside emergency response.</p>
       </div>
     </div>
-  </footer>
+  </footer>`}
   ` : ''}
 
   <!-- PUBLIC CUSTOMER ENQUIRY MODAL -->

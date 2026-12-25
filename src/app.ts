@@ -1,0 +1,257 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { handleApiRoute, getAuthenticatedUser } from './routes/api.ts';
+import { renderLayout } from './views/layout.ts';
+import { renderLandingPage } from './views/landing.ts';
+import { renderEmergencyScanPage } from './views/emergency.ts';
+import { renderAdminPage } from './views/admin.ts';
+import { renderStaffPage } from './views/staff.ts';
+import { renderCustomerRegisterPage } from './views/customer_register.ts';
+import { renderCustomerProfilePage } from './views/customer_profile.ts';
+import { renderLoginPage, renderRegisterPage } from './views/auth.ts';
+import { EmergencyService } from './services/emergency.ts';
+import { QRCodeEncoder } from './utils/qrcode.ts';
+import { Database } from './db/database.ts';
+
+const PORT = parseInt(process.env.PORT || '3000', 10);
+const PUBLIC_DIR = path.join(process.cwd(), 'public');
+
+// Content type map for static assets
+const MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon'
+};
+
+export async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  try {
+    // Ensure database is initialized
+    Database.get();
+
+    const host = (req.headers['x-forwarded-host'] as string) || req.headers.host || `localhost:${PORT}`;
+    const protoHeader = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim();
+    const proto = protoHeader || (process.env.VERCEL === '1' ? 'https' : 'http');
+    const url = new URL(req.url || '/', `${proto}://${host}`);
+    const pathname = url.pathname;
+
+    // 1. Static Asset Serving (/assets/...)
+    if (pathname.startsWith('/assets/')) {
+      const safeRelative = path.normalize(pathname).replace(/^(\.\.(\/|\\|$))+/, '');
+      const filePath = path.join(PUBLIC_DIR, safeRelative);
+      if (filePath.startsWith(PUBLIC_DIR) && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+        const ext = path.extname(filePath).toLowerCase();
+        const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+        res.writeHead(200, {
+          'Content-Type': contentType,
+          'Cache-Control': 'public, max-age=86400'
+        });
+        fs.createReadStream(filePath).pipe(res);
+        return;
+      }
+    }
+
+    // 2. Raw QR Code Image SVG Endpoint (/qr/:token.svg)
+    const qrSvgMatch = pathname.match(/^\/qr\/([A-Za-z0-9\-]+)\.svg$/);
+    if (qrSvgMatch) {
+      const token = qrSvgMatch[1];
+      const scanUrl = `${proto}://${host}/emergency/${token}`;
+      const svg = QRCodeEncoder.generateSVG(scanUrl, { size: 300, color: '#0F172A' });
+      res.writeHead(200, {
+        'Content-Type': 'image/svg+xml; charset=utf-8',
+        'Cache-Control': 'public, max-age=3600'
+      });
+      res.end(svg);
+      return;
+    }
+
+    // 3. API Routes (/api/...)
+    if (pathname.startsWith('/api/')) {
+      const handled = await handleApiRoute(req, res, url);
+      if (handled) return;
+    }
+
+    // Current logged-in user check
+    const currentUser = getAuthenticatedUser(req);
+
+    // 4. Emergency Scan Route (/emergency/:token or /scan/:token) - Zero login required
+    const emergencyMatch = pathname.match(/^\/(emergency|scan)\/([A-Za-z0-9\-]+)$/);
+    if (emergencyMatch) {
+      const token = emergencyMatch[2];
+      const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket?.remoteAddress || '127.0.0.1';
+      const userAgent = req.headers['user-agent'] || 'Smartphone Camera';
+
+      const result = EmergencyService.getPublicEmergencyData(token, {
+        ip: clientIp,
+        userAgent,
+        action: 'viewed'
+      });
+
+      const bodyHtml = renderEmergencyScanPage(result, token);
+      const vehicleName = result.data?.vehicle ? `${result.data.vehicle.registrationNumber} Emergency Assistance` : 'Emergency Portal';
+      const fullHtml = renderLayout(vehicleName, bodyHtml, pathname, currentUser);
+
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(fullHtml);
+      return;
+    }
+
+    // 5. Landing Page (/)
+    if (pathname === '/') {
+      const bodyHtml = renderLandingPage();
+      const fullHtml = renderLayout('Emergency Vehicle QR Safety Platform', bodyHtml, pathname, currentUser);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(fullHtml);
+      return;
+    }
+
+    // 6. Sign In Page (/login)
+    if (pathname === '/login') {
+      if (currentUser) {
+        res.writeHead(302, { Location: currentUser.role === 'admin' ? '/admin' : '/staff' });
+        res.end();
+        return;
+      }
+      const bodyHtml = renderLoginPage();
+      const fullHtml = renderLayout('Staff & Admin Sign In', bodyHtml, pathname, currentUser);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(fullHtml);
+      return;
+    }
+
+    // 7. Register Page Notice (/register)
+    if (pathname === '/register') {
+      const bodyHtml = renderRegisterPage();
+      const fullHtml = renderLayout('Service Enrollment Protocol', bodyHtml, pathname, currentUser);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(fullHtml);
+      return;
+    }
+
+    // 8. 8-Step Customer Registration (/customer/new) - Staff & Admin Only
+    if (pathname === '/customer/new') {
+      if (!currentUser) {
+        res.writeHead(302, { Location: '/login' });
+        res.end();
+        return;
+      }
+      const bodyHtml = renderCustomerRegisterPage(currentUser);
+      const fullHtml = renderLayout('Customer Registration Wizard', bodyHtml, pathname, currentUser);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(fullHtml);
+      return;
+    }
+
+    // 9. Single Customer Profile View (/customer/:id)
+    const customerMatch = pathname.match(/^\/customer\/(\d+)$/);
+    if (customerMatch) {
+      if (!currentUser) {
+        res.writeHead(302, { Location: '/login' });
+        res.end();
+        return;
+      }
+      const customerId = parseInt(customerMatch[1], 10);
+      const db = Database.get();
+
+      const customer = db.prepare(`
+        SELECT c.*, u.full_name as creator_name
+        FROM customers c
+        LEFT JOIN users u ON c.created_by_user_id = u.id
+        WHERE c.id = ?
+      `).get(customerId) as any;
+
+      if (!customer) {
+        res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(renderLayout('Customer Not Found', '<div class="p-12 text-center text-red-600 font-bold">Customer record not found.</div>', pathname, currentUser));
+        return;
+      }
+
+      const vehicles = db.prepare(`
+        SELECT v.*, q.public_token, q.status as qr_status, ep.blood_group, ep.blood_group_status,
+               si.status as installation_status,
+               (SELECT count(*) FROM qr_scan_logs WHERE vehicle_id = v.id) as scan_count
+        FROM vehicles v
+        LEFT JOIN qr_codes q ON v.id = q.vehicle_id
+        LEFT JOIN emergency_profiles ep ON v.id = ep.vehicle_id
+        LEFT JOIN sticker_installations si ON v.id = si.vehicle_id
+        WHERE v.customer_id = ?
+        ORDER BY v.id ASC
+      `).all(customerId) as any[];
+
+      const documents = db.prepare(`
+        SELECT * FROM customer_documents WHERE customer_id = ? ORDER BY id ASC
+      `).all(customerId) as any[];
+
+      const serviceRecord = db.prepare(`
+        SELECT * FROM service_records WHERE customer_id = ? ORDER BY id DESC LIMIT 1
+      `).get(customerId) as any;
+
+      const bodyHtml = renderCustomerProfilePage(customer, vehicles, documents, serviceRecord, currentUser);
+      const fullHtml = renderLayout(`${customer.full_name} Dossier`, bodyHtml, pathname, currentUser);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(fullHtml);
+      return;
+    }
+
+    // 10. Staff Portal (/staff or legacy /dashboard)
+    if (pathname === '/staff' || pathname === '/dashboard') {
+      if (!currentUser) {
+        res.writeHead(302, { Location: '/login' });
+        res.end();
+        return;
+      }
+      if (currentUser.role === 'admin' && pathname === '/dashboard') {
+        res.writeHead(302, { Location: '/admin' });
+        res.end();
+        return;
+      }
+      const bodyHtml = renderStaffPage(currentUser);
+      const fullHtml = renderLayout('Staff Operations Portal', bodyHtml, pathname, currentUser);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(fullHtml);
+      return;
+    }
+
+    // 11. Administrator Panel (/admin)
+    if (pathname === '/admin') {
+      if (!currentUser || currentUser.role !== 'admin') {
+        res.writeHead(302, { Location: '/login' });
+        res.end();
+        return;
+      }
+      const bodyHtml = renderAdminPage();
+      const fullHtml = renderLayout('Superadmin Operations Center', bodyHtml, pathname, currentUser);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(fullHtml);
+      return;
+    }
+
+    // 12. 404 Not Found Page
+    const notFoundHtml = renderLayout('404 Page Not Found', `
+      <div class="min-h-[60vh] flex flex-col items-center justify-center p-6 text-center">
+        <div class="w-16 h-16 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center text-2xl font-bold mb-4">404</div>
+        <h1 class="text-2xl font-black text-slate-900 dark:text-white mb-2">Page Not Found</h1>
+        <p class="text-xs text-slate-500 max-w-sm mb-6">The page or vehicle QR link you requested could not be located.</p>
+        <a href="/" class="px-5 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-xs hover:bg-slate-800 transition">
+          Return to LIFE-LINK Home
+        </a>
+      </div>
+    `, pathname, currentUser);
+
+    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(notFoundHtml);
+
+  } catch (err: any) {
+    console.error('Unhandled server error:', err);
+    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Internal Server Error: ' + err.message);
+  }
+}
+
+export default handleRequest;

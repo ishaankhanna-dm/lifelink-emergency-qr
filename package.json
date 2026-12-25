@@ -1,0 +1,30 @@
+{
+  "name": "life-link",
+  "version": "1.0.0",
+  "description": "LIFE-LINK — Emergency Vehicle QR Safety Platform for India",
+  "main": "src/server.ts",
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node src/server.ts",
+    "start:prod": "node dist/server.mjs",
+    "dev": "node src/server.ts",
+    "test": "node src/test-suite.ts",
+    "test:direct": "node src/test-direct.ts",
+    "test:all": "node src/test-suite.ts && node src/test-direct.ts"
+  },
+  "keywords": [
+    "emergency",
+    "vehicle-safety",
+    "qr-code",
+    "first-responders",
+    "india-112",
+    "trauma-care",
+    "healthcare-tech"
+  ],
+  "author": "LIFE-LINK Engineering Team",
+  "license": "MIT"
+}

@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Build & Vercel outputs
+dist/
+.vercel/
+.next/
+out/
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+
+# Local SQLite databases & runtime temp files
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+.tmp_*
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS & Editor artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

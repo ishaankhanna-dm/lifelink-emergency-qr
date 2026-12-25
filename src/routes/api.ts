@@ -4,6 +4,8 @@ import { Security, OTPStore, RateLimiter } from '../utils/crypto.ts';
 import { EmergencyService } from '../services/emergency.ts';
 import { GeoService } from '../services/geo.ts';
 import { QRCodeEncoder } from '../utils/qrcode.ts';
+import { randomBytes } from 'node:crypto';
+import { initOperations, canEnroll, qrId, qrAccess, handleOperationsAction } from '../operations.ts';
 
 // Helper to parse JSON body
 export async function parseJsonBody(req: IncomingMessage): Promise<any> {
@@ -59,10 +61,10 @@ export function getAuthenticatedUser(req: IncomingMessage): { id: number; role: 
   if (!token) return null;
 
   const session = db.prepare(`
-    SELECT s.user_id, s.role, s.expires_at, u.full_name, u.mobile_number, u.permissions
+    SELECT s.user_id, u.role, s.expires_at, u.full_name, u.mobile_number, u.permissions
     FROM auth_sessions s
     JOIN users u ON s.user_id = u.id
-    WHERE s.token = ? AND s.expires_at > ?
+    WHERE s.token = ? AND s.expires_at > ? AND u.is_active = 1 AND u.role IN ('admin','staff')
   `).get(token, Date.now()) as any;
 
   if (!session) return null;
@@ -71,7 +73,7 @@ export function getAuthenticatedUser(req: IncomingMessage): { id: number; role: 
   try {
     perms = JSON.parse(session.permissions || '[]');
   } catch (e) {
-    perms = ['all'];
+    perms = [];
   }
 
   return {
@@ -98,6 +100,17 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
   }
 
   const db = Database.get();
+  initOperations();
+
+  if (pathname.startsWith('/api/operations/') && method === 'POST') {
+    const user = getAuthenticatedUser(req);
+    if (!user || user.role !== 'admin') { sendJson(res,403,{error:'Super Admin privilege required.'}); return true; }
+    try {
+      const out=handleOperationsAction(user,pathname,await parseJsonBody(req));
+      sendJson(res,out.status,out.data);
+    } catch {sendJson(res,400,{error:'Invalid request.'});}
+    return true;
+  }
 
   // ==========================================
   // 1. PUBLIC STICKER ENQUIRY ROUTE
@@ -136,7 +149,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
         FROM users WHERE mobile_number = ?
       `).get(cleanPhone) as any;
 
-      if (!user || !Security.verifyPassword(password, user.password_hash)) {
+      if (!user || typeof password !== 'string' || !['admin','staff'].includes(user.role) || !Security.verifyPassword(password, user.password_hash)) {
         sendJson(res, 401, { error: 'Invalid mobile number or password.' });
         return true;
       }
@@ -171,6 +184,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
     let token = '';
     const authHeader = req.headers['authorization'];
     if (authHeader && authHeader.startsWith('Bearer ')) token = authHeader.substring(7).trim();
+    if (!token) token = req.headers.cookie?.match(/(?:^|;\s*)lifelink_session=([^;]+)/)?.[1] || '';
     if (token) db.prepare('DELETE FROM auth_sessions WHERE token = ?').run(token);
     res.setHeader('Set-Cookie', 'lifelink_session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT');
     sendJson(res, 200, { success: true, message: 'Signed out successfully.' });
@@ -192,11 +206,12 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
   // ==========================================
   if (pathname === '/api/customers' && method === 'POST') {
     const currentUser = getAuthenticatedUser(req);
-    if (!currentUser) {
+    if (!currentUser || !canEnroll(currentUser)) {
       sendJson(res, 401, { error: 'Authentication required. Only Staff or Super Admin can register customers.' });
       return true;
     }
 
+    let transaction=false;
     try {
       const body = await parseJsonBody(req);
       const { personal, documents, vehicles, medical, contacts, privacy, payment } = body;
@@ -206,15 +221,21 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
         return true;
       }
 
-      if (!vehicles || vehicles.length === 0) {
+      if (!Array.isArray(vehicles) || vehicles.length === 0 || vehicles.length > 20) {
         sendJson(res, 400, { error: 'At least one vehicle registration is required.' });
         return true;
       }
 
-      // Generate unique Customer ID (LL-CUST-XXXX)
-      const countRow = db.prepare('SELECT count(*) as c FROM customers').get() as any;
-      const nextCustNum = 1001 + countRow.c;
-      const customerCode = `LL-CUST-${nextCustNum}`;
+      const tokens=vehicles.map(v=>qrId(v.qrId));
+      if(tokens.some(t=>!t)||new Set(tokens).size!==tokens.length){sendJson(res,400,{error:'Enter a distinct pre-printed QR ID for each vehicle.'});return true;}
+      if(!vehicles.every(v=>[v.registrationNumber,v.brand,v.model,v.colour].every(x=>typeof x==='string'&&x.trim()))){sendJson(res,400,{error:'Enter complete vehicle details.'});return true;}
+      db.exec('BEGIN IMMEDIATE');transaction=true;
+      for(const token of tokens){
+        const available=db.prepare('SELECT token FROM qr_inventory WHERE token=? AND vehicle_id IS NULL AND retired=0').get(token);
+        if(!available||db.prepare('SELECT id FROM qr_codes WHERE public_token=?').get(token))throw Error('QR ID is unavailable, already assigned, retired, or not generated by Super Admin: '+token);
+      }
+      const customerCode = 'LL-CUST-'+randomBytes(8).toString('hex').toUpperCase();
+      const workflowStatus=currentUser.role==='admin'&&body.workflowStatus==='draft'?'draft':'pending';
 
       // 1. Insert Customer Record
       const custRes = db.prepare(`
@@ -242,6 +263,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
         currentUser.id
       );
       const customerDbId = Number(custRes.lastInsertRowid);
+      db.prepare('UPDATE customers SET workflow_status=? WHERE id=?').run(workflowStatus,customerDbId);
 
       // 2. Insert Documents (Driving Licence & RC)
       if (documents?.dlNumber) {
@@ -267,7 +289,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
       for (let i = 0; i < vehicles.length; i++) {
         const v = vehicles[i];
         const cleanReg = v.registrationNumber.trim().toUpperCase();
-        const vehCode = `LL-VEH-${nextCustNum + i}`;
+        const vehCode = 'LL-VEH-'+randomBytes(8).toString('hex').toUpperCase();
 
         const vRes = hasLegacyUserId
           ? db.prepare(`
@@ -316,8 +338,8 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
           ) VALUES (?, ?, ?, ?, ?, ?, ?)
         `).run(
           vehicleDbId,
-          medical?.bloodGroup || 'O+',
-          medical?.bloodGroupStatus || 'verified',
+          medical?.bloodGroup || 'not_provided',
+          medical?.bloodGroupStatus || 'self_reported',
           medical?.allergies || '',
           medical?.conditions || '',
           medical?.medications || '',
@@ -362,19 +384,21 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
           }
         }
 
-        // Generate QR Code
-        const qrToken = Security.generateQRToken();
+        // Reserve existing printed code; emergency access is not active until approval.
+        const qrToken = tokens[i];
+        const assigned=db.prepare('UPDATE qr_inventory SET vehicle_id=? WHERE token=? AND vehicle_id IS NULL AND retired=0').run(vehicleDbId,qrToken);
+        if(assigned.changes!==1)throw Error('QR ID has already been assigned.');
         const qrRes = db.prepare(`
           INSERT INTO qr_codes (vehicle_id, public_token, status, generated_by_user_id)
-          VALUES (?, ?, 'active', ?)
+          VALUES (?, ?, 'deactivated', ?)
         `).run(vehicleDbId, qrToken, currentUser.id);
         const qrDbId = Number(qrRes.lastInsertRowid);
 
-        // Create Sticker Installation record (Status: pending_print)
+        // The decal has already been generated for printing.
         db.prepare(`
           INSERT INTO sticker_installations (
             vehicle_id, qr_code_id, status, created_at
-          ) VALUES (?, ?, 'pending_print', CURRENT_TIMESTAMP)
+          ) VALUES (?, ?, 'printed', CURRENT_TIMESTAMP)
         `).run(vehicleDbId, qrDbId);
       }
 
@@ -402,15 +426,17 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
         VALUES (?, 'create_customer', 'customer', ?, ?)
       `).run(currentUser.id, customerCode, `Customer ${personal.fullName} enrolled with ${vehicles.length} vehicle(s)`);
 
+      db.exec('COMMIT');transaction=false;
       sendJson(res, 201, {
         success: true,
         customerId: customerDbId,
         customerCode,
-        message: 'Customer and vehicles successfully registered.'
+        workflowStatus, message: 'Customer saved. QR remains inactive until Super Admin approval.'
       });
       return true;
     } catch (e: any) {
-      sendJson(res, 500, { error: e.message });
+      if(transaction)db.exec('ROLLBACK');
+      sendJson(res, 400, { error: e.message });
       return true;
     }
   }
@@ -426,6 +452,8 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
       return true;
     }
     const vehicleId = parseInt(installMatch[1], 10);
+    const owner=db.prepare('SELECT c.created_by_user_id,c.workflow_status FROM vehicles v JOIN customers c ON c.id=v.customer_id WHERE v.id=?').get(vehicleId) as any;
+    if(!owner || owner.workflow_status==='trash' || (user.role!=='admin'&&(owner.created_by_user_id!==user.id||!user.permissions.includes('mark_installed')))){sendJson(res,403,{error:'Not authorized for this vehicle.'});return true;}
     const body = await parseJsonBody(req);
     const status = body.status || 'installed';
 
@@ -462,33 +490,39 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
       return true;
     }
 
-    const totalCustomers = (db.prepare('SELECT count(*) as c FROM customers').get() as any).c;
-    const totalVehicles = (db.prepare('SELECT count(*) as c FROM vehicles').get() as any).c;
-    const installedStickers = (db.prepare("SELECT count(*) as c FROM sticker_installations WHERE status = 'installed'").get() as any).c;
-    const pendingStickers = (db.prepare("SELECT count(*) as c FROM sticker_installations WHERE status != 'installed'").get() as any).c;
+    const allowed=user.role==='admin'?'1=1':"c.created_by_user_id=? AND c.workflow_status!='trash'";
+    const scope=user.role==='admin'?[]:[user.id];
+    const totalCustomers = (db.prepare('SELECT count(*) as c FROM customers c WHERE '+allowed).get(...scope) as any).c;
+    const totalVehicles = (db.prepare('SELECT count(*) as c FROM vehicles v JOIN customers c ON c.id=v.customer_id WHERE '+allowed).get(...scope) as any).c;
+    const installedStickers = (db.prepare("SELECT count(*) as c FROM sticker_installations s JOIN vehicles v ON v.id=s.vehicle_id JOIN customers c ON c.id=v.customer_id WHERE s.status='installed' AND "+allowed).get(...scope) as any).c;
+    const pendingStickers = (db.prepare("SELECT count(*) as c FROM sticker_installations s JOIN vehicles v ON v.id=s.vehicle_id JOIN customers c ON c.id=v.customer_id WHERE s.status!='installed' AND "+allowed).get(...scope) as any).c;
 
     const customers = db.prepare(`
       SELECT c.*,
              (SELECT count(*) FROM vehicles WHERE customer_id = c.id) as vehicle_count,
              (SELECT count(*) FROM customer_documents WHERE customer_id = c.id AND doc_type = 'driving_licence' AND verification_status = 'verified') as dl_verified
       FROM customers c
+      WHERE ${allowed}
       ORDER BY c.id DESC LIMIT 50
-    `).all() as any[];
+    `).all(...scope) as any[];
 
     const installations = db.prepare(`
       SELECT si.*, v.registration_number, v.brand, v.model, c.id as customer_id, c.full_name as owner_name
       FROM sticker_installations si
       JOIN vehicles v ON si.vehicle_id = v.id
       JOIN customers c ON v.customer_id = c.id
+      WHERE ${allowed}
       ORDER BY si.id DESC LIMIT 50
-    `).all() as any[];
+    `).all(...scope) as any[];
 
     const scans = db.prepare(`
       SELECT s.*, v.registration_number
       FROM qr_scan_logs s
       JOIN vehicles v ON s.vehicle_id = v.id
+      JOIN customers c ON c.id=v.customer_id
+      WHERE ${allowed}
       ORDER BY s.scanned_at DESC LIMIT 20
-    `).all() as any[];
+    `).all(...scope) as any[];
 
     sendJson(res, 200, {
       stats: { totalCustomers, totalVehicles, installedStickers, pendingStickers },
@@ -588,12 +622,13 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
     }
     const body = await parseJsonBody(req);
     const { fullName, mobileNumber, password, email, permissions } = body;
-    if (!fullName || !mobileNumber || !password) {
-      sendJson(res, 400, { error: 'Name, mobile, and password are required' });
+    if (typeof fullName!=='string'||!fullName.trim()||fullName.length>100||typeof mobileNumber!=='string'||!/^\d{10}$/.test(mobileNumber)||typeof password!=='string'||password.length<8||password.length>128) {
+      sendJson(res, 400, { error: 'Enter a name, 10 digit mobile number and password of at least 8 characters.' });
       return true;
     }
+    if(db.prepare('SELECT id FROM users WHERE mobile_number=?').get(mobileNumber)){sendJson(res,409,{error:'This mobile number already belongs to an account.'});return true;}
     const passHash = Security.hashPassword(password);
-    const permJson = JSON.stringify(permissions || ['add_customer', 'view_customer', 'upload_docs', 'print_sticker', 'mark_installed', 'view_scans']);
+    const permJson = JSON.stringify(['add_customer', 'view_customer', 'upload_docs', 'mark_installed', 'view_scans']);
     db.prepare(`
       INSERT INTO users (full_name, mobile_number, email, password_hash, role, permissions, is_active, created_by_user_id)
       VALUES (?, ?, ?, ?, 'staff', ?, 1, ?)
@@ -611,9 +646,11 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
       return true;
     }
     const staffId = parseInt(staffToggleMatch[1], 10);
-    const current = db.prepare('SELECT is_active FROM users WHERE id = ?').get(staffId) as any;
+    const current = db.prepare("SELECT is_active FROM users WHERE id = ? AND role='staff' AND removed_at IS NULL").get(staffId) as any;
+    if(!current){sendJson(res,404,{error:'Staff member not found.'});return true;}
     const newActive = current?.is_active === 1 ? 0 : 1;
-    db.prepare('UPDATE users SET is_active = ? WHERE id = ?').run(newActive, staffId);
+    db.prepare("UPDATE users SET is_active = ? WHERE id = ? AND role='staff'").run(newActive, staffId);
+    db.prepare('DELETE FROM auth_sessions WHERE user_id=?').run(staffId);
     sendJson(res, 200, { success: true, is_active: newActive });
     return true;
   }
@@ -637,6 +674,8 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
   const scanMatch = pathname.match(/^\/api\/emergency\/scan\/([A-Za-z0-9\-]+)$/);
   if (scanMatch && method === 'GET') {
     const publicToken = scanMatch[1];
+    const inactive=qrAccess(publicToken);
+    if(inactive){sendJson(res,inactive.status==='not_found'?404:410,inactive);return true;}
     const userAgent = req.headers['user-agent'] || 'Bystander Smartphone';
     const lat = url.searchParams.get('lat') ? parseFloat(url.searchParams.get('lat')!) : undefined;
     const lng = url.searchParams.get('lng') ? parseFloat(url.searchParams.get('lng')!) : undefined;
@@ -671,6 +710,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
         sendJson(res, 400, { error: 'Token and GPS coordinates or action are required.' });
         return true;
       }
+      const inactive=qrAccess(publicToken);if(inactive){sendJson(res,410,{error:'QR sticker is not active.'});return true;}
 
       const qr = db.prepare('SELECT id, vehicle_id FROM qr_codes WHERE public_token = ?').get(publicToken) as any;
       if (qr) {
@@ -687,7 +727,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
       }
 
       const vehicle = db.prepare('SELECT registration_number FROM vehicles WHERE id = ?').get(qr?.vehicle_id) as any;
-      const ep = db.prepare('SELECT blood_group FROM emergency_profiles WHERE vehicle_id = ?').get(qr?.vehicle_id) as any;
+      const ep = db.prepare('SELECT e.blood_group FROM emergency_profiles e JOIN privacy_settings p ON p.vehicle_id=e.vehicle_id WHERE e.vehicle_id=? AND p.show_blood_group=1').get(qr?.vehicle_id) as any;
 
       let waLink = '';
       if (contactPhone) {

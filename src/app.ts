@@ -12,8 +12,8 @@ import { renderCustomerRegisterPage } from './views/customer_register.ts';
 import { renderCustomerProfilePage } from './views/customer_profile.ts';
 import { renderLoginPage, renderRegisterPage } from './views/auth.ts';
 import { EmergencyService } from './services/emergency.ts';
-import { QRCodeEncoder } from './utils/qrcode.ts';
 import { Database } from './db/database.ts';
+import { initOperations, renderOperations, renderPrintBatch, prepareRegistration, canEnroll, qrAccess, publicBase, stickerSvg, esc, STATUS } from './operations.ts';
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const PUBLIC_DIR = path.join(process.cwd(), 'public');
@@ -57,6 +57,7 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
   try {
     // Ensure database is initialized
     Database.get();
+    initOperations();
 
     const host = (req.headers['x-forwarded-host'] as string) || req.headers.host || `localhost:${PORT}`;
     const protoHeader = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim();
@@ -84,8 +85,8 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
     const qrSvgMatch = pathname.match(/^\/qr\/([A-Za-z0-9\-]+)\.svg$/);
     if (qrSvgMatch) {
       const token = qrSvgMatch[1];
-      const scanUrl = `${proto}://${host}/emergency/${token}`;
-      const svg = QRCodeEncoder.generateSVG(scanUrl, { size: 300, color: '#0F172A' });
+      const scanUrl = `${publicBase(url)}/emergency/${token}`;
+      const svg = stickerSvg(scanUrl);
       res.writeHead(200, {
         'Content-Type': 'image/svg+xml; charset=utf-8',
         'Cache-Control': 'private, no-store'
@@ -110,14 +111,15 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
       const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket?.remoteAddress || '127.0.0.1';
       const userAgent = req.headers['user-agent'] || 'Smartphone Camera';
 
-      const result = EmergencyService.getPublicEmergencyData(token, {
+      const result = qrAccess(token) || EmergencyService.getPublicEmergencyData(token, {
         ip: clientIp,
         userAgent,
         action: 'viewed'
       });
 
-      const bodyHtml = renderEmergencyScanPage(result, token);
-      const vehicleName = result.data?.vehicle ? `${result.data.vehicle.registrationNumber} Emergency Assistance` : 'Emergency Portal';
+      // Escape data before rendering and avoid interpolating a contact name into inline JS.
+      const bodyHtml = renderEmergencyScanPage(escapeRecord(result), token).replace(/onclick="logHelperAction\('([^']*)', '([^']*)', '[^"]*'\)"/g, 'onclick="logHelperAction(\'$1\', \'$2\', \'contact\')"');
+      const vehicleName = 'data' in result && result.data?.vehicle ? `${esc(result.data.vehicle.registrationNumber)} Emergency Assistance` : 'Emergency Portal';
       const fullHtml = renderLayout(vehicleName, bodyHtml, pathname, currentUser);
 
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -164,7 +166,8 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
         res.end();
         return;
       }
-      const bodyHtml = renderCustomerRegisterPage(currentUser);
+      if (!canEnroll(currentUser)) {res.writeHead(403);res.end('Not authorized to register customers.');return;}
+      const bodyHtml = prepareRegistration(renderCustomerRegisterPage(escapeRecord(currentUser)),currentUser);
       const fullHtml = renderLayout('Customer Registration Wizard', bodyHtml, pathname, currentUser);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(fullHtml);
@@ -194,6 +197,7 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
         res.end(renderLayout('Customer Not Found', '<div class="p-12 text-center text-red-600 font-bold">Customer record not found.</div>', pathname, currentUser));
         return;
       }
+      if(currentUser.role!=='admin'&&(customer.created_by_user_id!==currentUser.id||customer.workflow_status==='trash')){res.writeHead(403);res.end('Not authorized for this customer.');return;}
 
       const vehicles = db.prepare(`
         SELECT v.*, q.public_token, q.status as qr_status, ep.blood_group, ep.blood_group_status,
@@ -215,8 +219,10 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
         SELECT * FROM service_records WHERE customer_id = ? ORDER BY id DESC LIMIT 1
       `).get(customerId) as any;
 
-      const bodyHtml = renderCustomerProfilePage(customer, vehicles, documents, serviceRecord, currentUser);
-      const fullHtml = renderLayout(`${customer.full_name} Dossier`, bodyHtml, pathname, currentUser);
+      const label=STATUS[customer.workflow_status]||'Pending approval';
+      const banner='<div class="max-w-6xl mx-auto mt-5 p-4 rounded-xl bg-amber-50 text-amber-950 border border-amber-200 font-bold">Customer status: '+esc(label)+(customer.workflow_status==='published'?' · Emergency QR active if not revoked':' · Emergency details remain inactive')+(currentUser.role==='admin'?' · <a class="underline" href="/admin?tab=customers&q='+encodeURIComponent(customer.customer_id)+'">Manage approval / status</a>':'')+'</div>';
+      const bodyHtml = banner+renderCustomerProfilePage(escapeRecord(customer), escapeRecord(vehicles), escapeRecord(documents), escapeRecord(serviceRecord), escapeRecord(currentUser)).replace('Active Member',esc(label)).replace(/<button onclick="printDecal\([^\n]*?">[\s\S]*?<\/button>/g,'');
+      const fullHtml = renderLayout(`${esc(customer.full_name)} Dossier`, bodyHtml, pathname, currentUser);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(fullHtml);
       return;
@@ -234,7 +240,8 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
         res.end();
         return;
       }
-      const bodyHtml = renderStaffPage(currentUser);
+      if(currentUser.role==='admin'){res.writeHead(302,{Location:'/admin'});res.end();return;}
+      const bodyHtml = renderOperations(currentUser,url);
       const fullHtml = renderLayout('Staff Operations Portal', bodyHtml, pathname, currentUser);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(fullHtml);
@@ -248,11 +255,17 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
         res.end();
         return;
       }
-      const bodyHtml = renderAdminPage();
+      const bodyHtml = renderOperations(currentUser,url);
       const fullHtml = renderLayout('Superadmin Operations Center', bodyHtml, pathname, currentUser);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(fullHtml);
       return;
+    }
+
+    if (pathname === '/admin/print') {
+      if(!currentUser||currentUser.role!=='admin'){res.writeHead(403);res.end('Super Admin privilege required.');return;}
+      const html=renderPrintBatch(url);
+      res.writeHead(html?200:404,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'});res.end(html||'QR batch not found.');return;
     }
 
     // 12. 404 Not Found Page
@@ -278,3 +291,10 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
 }
 
 export default handleRequest;
+
+function escapeRecord(value:any):any {
+  if(typeof value==='string')return esc(value);
+  if(Array.isArray(value))return value.map(escapeRecord);
+  if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,escapeRecord(v)]));
+  return value;
+}

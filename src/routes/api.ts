@@ -1,4 +1,5 @@
 import {ownerOperationalIdentity,ownerCookie} from '../cms.ts';
+import {scannerOtpAction,scannerAllowed} from '../scanner.ts';
 import { isAdmin, customerAllowed, markNotifications, csvHeader, importCustomers, logActivity } from '../workspace.ts';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Database } from '../db/database.ts';
@@ -757,12 +758,14 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
 
   // ==========================================
   // 7. PUBLIC EMERGENCY SCAN ENDPOINTS
+  if(['/api/scanner/request','/api/scanner/verify'].includes(pathname)){res.setHeader('Cache-Control','private, no-store');if(method!=='POST'){sendJson(res,405,{error:'Method not allowed.'});return true;}try{const body=await parseJsonBody(req),r=await scannerOtpAction(req,res,pathname,body);sendJson(res,r.status,r.data);}catch{sendJson(res,400,{error:'Unable to process verification. Please retry.'});}return true;}
   // ==========================================
   const scanMatch = pathname.match(/^\/api\/emergency\/scan\/([A-Za-z0-9\-]+)$/);
   if (scanMatch && method === 'GET') {
     const publicToken = scanMatch[1];
     const inactive=qrAccess(publicToken);
     if(inactive){sendJson(res,inactive.status==='not_found'?404:410,inactive);return true;}
+    res.setHeader('Cache-Control','private, no-store');if(!scannerAllowed(req,publicToken)){sendJson(res,403,{error:'Mobile verification required.',path:'/emergency/'+publicToken});return true;}
     const userAgent = req.headers['user-agent'] || 'Bystander Smartphone';
     const lat = url.searchParams.get('lat') ? parseFloat(url.searchParams.get('lat')!) : undefined;
     const lng = url.searchParams.get('lng') ? parseFloat(url.searchParams.get('lng')!) : undefined;
@@ -798,6 +801,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
         return true;
       }
       const inactive=qrAccess(publicToken);if(inactive){sendJson(res,410,{error:'QR sticker is not active.'});return true;}
+      if(!scannerAllowed(req,publicToken)){sendJson(res,403,{error:'Mobile verification required.'});return true;}
 
       const qr = db.prepare('SELECT id, vehicle_id FROM qr_codes WHERE public_token = ?').get(publicToken) as any;
       if (qr) {

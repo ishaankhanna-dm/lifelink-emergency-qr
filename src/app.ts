@@ -1,4 +1,5 @@
 import { handleCms } from './cms.ts';
+import { scannerInit, scannerAllowed, renderScannerGate } from './scanner.ts';
 import { isAdmin } from './workspace.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import fs from 'node:fs';
@@ -60,6 +61,7 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
     // Ensure database is initialized
     Database.get();
     initOperations();
+    scannerInit();
 
     const host = (req.headers['x-forwarded-host'] as string) || req.headers.host || `localhost:${PORT}`;
     const protoHeader = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim();
@@ -114,7 +116,11 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
       const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket?.remoteAddress || '127.0.0.1';
       const userAgent = req.headers['user-agent'] || 'Smartphone Camera';
 
-      const result = qrAccess(token) || EmergencyService.getPublicEmergencyData(token, {
+      res.setHeader('Cache-Control','private, no-store');
+      res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');
+      const inactive=qrAccess(token);
+      if(!inactive&&!scannerAllowed(req,token)){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(renderLayout('Verify scanner mobile',renderScannerGate(token),pathname,null));return;}
+      const result = inactive || EmergencyService.getPublicEmergencyData(token, {
         ip: clientIp,
         userAgent,
         action: 'viewed'

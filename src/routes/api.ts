@@ -5,10 +5,51 @@ import { Security, OTPStore, RateLimiter } from '../utils/crypto.ts';
 import { EmergencyService } from '../services/emergency.ts';
 import { GeoService } from '../services/geo.ts';
 import { QRCodeEncoder } from '../utils/qrcode.ts';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt, createHash, createCipheriv, createDecipheriv, timingSafeEqual } from 'node:crypto';
+import { deflateSync } from 'node:zlib';
 import { editCustomer, editStaff, exportCustomers, documentDownload, evidenceDownload, activationPdf, attachment, uploadPendingEvidence } from '../dossier.ts';
 import { readableEvidence, createBilling, billingValues } from '../subscriptions.ts';
 import { initOperations, canEnroll, qrId, qrAccess, handleOperationsAction, publicBase, requestPasswordReset, completePasswordReset, resetIdentity } from '../operations.ts';
+
+
+// Demo human verification: visual numeric challenge, encrypted payload, one use and five-minute expiry.
+const captchaKey=createHash('sha256').update('lifelink-login-captcha-v1:').update(process.env.LIFELINK_DEMO_PASSWORD||randomBytes(32)).digest();
+const digitPixels=['111101101101111','010110010010111','111001111100111','111001111001111','101101111001001','111100111001111','111100111101111','111001010010010','111101111101111','111101111001111'];
+function captchaPng(code:string){
+  const w=208,h=66,px=Buffer.alloc(h*(w*3+1)),stride=w*3+1;
+  for(let y=0;y<h;y++){px[y*stride]=0;for(let x=0;x<w;x++){const i=y*stride+1+x*3;px[i]=247;px[i+1]=249;px[i+2]=252;}}
+  const dot=(x:number,y:number,r:number,g:number,b:number)=>{if(x>=0&&x<w&&y>=0&&y<h){const i=y*stride+1+x*3;px[i]=r;px[i+1]=g;px[i+2]=b;}};
+  for(let n=0;n<340;n++){const x=randomInt(w),y=randomInt(h);dot(x,y,190,201,216);if(n%3===0)dot(x+1,y,205,214,224);}
+  for(let n=0;n<4;n++){const glyph=digitPixels[Number(code[n])],ox=21+n*45+randomInt(-3,4),oy=12+randomInt(-3,4),skew=randomInt(-1,2);
+    for(let row=0;row<5;row++)for(let col=0;col<3;col++)if(glyph[row*3+col]==='1')for(let dy=0;dy<8;dy++)for(let dx=0;dx<9;dx++)dot(ox+col*10+dx+row*skew,oy+row*9+dy,24,43,71);
+  }
+  for(let x=5;x<w-5;x++){const y=Math.round(33+7*Math.sin(x/27));dot(x,y,151,163,184);}
+  function crc(b:Buffer){let c=0xffffffff;for(const n of b){c^=n;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);}return (c^0xffffffff)>>>0;}
+  function chunk(t:string,b:Buffer){const name=Buffer.from(t),len=Buffer.alloc(4),sum=Buffer.alloc(4);len.writeUInt32BE(b.length);sum.writeUInt32BE(crc(Buffer.concat([name,b])));return Buffer.concat([len,name,b,sum]);}
+  const header=Buffer.alloc(13);header.writeUInt32BE(w,0);header.writeUInt32BE(h,4);header[8]=8;header[9]=2;
+  return 'data:image/png;base64,'+Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',header),chunk('IDAT',deflateSync(px)),chunk('IEND',Buffer.alloc(0))]).toString('base64');
+}
+function issueCaptcha(){
+  const code=String(randomInt(1000,10000)),nonce=randomBytes(16).toString('hex'),expires=Date.now()+5*60*1000,iv=randomBytes(12);
+  const cipher=createCipheriv('aes-256-gcm',captchaKey,iv);const encrypted=Buffer.concat([cipher.update(JSON.stringify({code,nonce,expires}),'utf8'),cipher.final()]);
+  const token=Buffer.concat([iv,cipher.getAuthTag(),encrypted]).toString('base64url');
+  return {token,image:captchaPng(code),expires};
+}
+function consumeCaptcha(token:unknown,answer:unknown){
+  if(typeof token!=='string'||token.length>512||typeof answer!=='string'||!/^[0-9]{4}$/.test(answer))return false;
+  try {
+    const buf=Buffer.from(token,'base64url');if(buf.length<40)return false;
+    const decipher=createDecipheriv('aes-256-gcm',captchaKey,buf.subarray(0,12));decipher.setAuthTag(buf.subarray(12,28));
+    const payload=JSON.parse(Buffer.concat([decipher.update(buf.subarray(28)),decipher.final()]).toString('utf8'));
+    if(typeof payload.expires!=='number'||payload.expires<Date.now()||payload.expires>Date.now()+300000||!(/^[a-f0-9]{32}$/.test(payload.nonce))||!(/^[0-9]{4}$/.test(payload.code)))return false;
+    const db=Database.get();
+    db.exec('CREATE TABLE IF NOT EXISTS consumed_login_captchas(nonce TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)');
+    db.prepare('DELETE FROM consumed_login_captchas WHERE expires_at<?').run(Date.now());
+    // Mark the challenge consumed even for an incorrect guess. Retry requires a fresh challenge.
+    const used=db.prepare('INSERT OR IGNORE INTO consumed_login_captchas(nonce,expires_at) VALUES(?,?)').run(payload.nonce,payload.expires);
+    return used.changes===1&&timingSafeEqual(Buffer.from(answer),Buffer.from(payload.code));
+  } catch { return false; }
+}
 
 // Helper to parse JSON body
 export async function parseJsonBody(req: IncomingMessage): Promise<any> {
@@ -187,10 +228,12 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
     if(!limit.allowed){sendJson(res,429,{error:'Please wait before attempting another reset.'});return true;}
     try{const body=await parseJsonBody(req);sendJson(res,200,completePasswordReset(body.token,body.password));}catch(e:any){sendJson(res,400,{error:e.message||'Unable to reset password.'});}return true;
   }
+  if(pathname==='/api/auth/captcha'&&method==='GET'){sendJson(res,200,issueCaptcha());return true;}
   if (pathname === '/api/auth/login' && method === 'POST') {
     try {
       const body = await parseJsonBody(req);
-      const { mobileNumber, password } = body;
+      const { mobileNumber, password, captchaToken, captchaAnswer } = body;
+      if(!consumeCaptcha(captchaToken,captchaAnswer)){sendJson(res,400,{error:'Verification code is incorrect, expired or already used. Enter the new code.',code:'CAPTCHA_REQUIRED'});return true;}
       const cleanPhone = (mobileNumber || '').replace(/[^0-9]/g, '').slice(-10);
 
       const user = db.prepare(`

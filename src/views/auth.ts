@@ -48,9 +48,24 @@ export function renderLoginPage(resetPage=false): string {
           <input type="password" id="login-password" placeholder="••••••••" required class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl p-3 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-red-500">
         </div>
 
+
+        <section class="rounded-xl border border-slate-200 dark:border-slate-700 p-3 space-y-3" aria-labelledby="verification-title">
+          <div class="flex items-center gap-2">
+            <svg class="w-5 h-5 text-emerald-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2 4 6v6c0 5 4 9 8 10 4-1 8-5 8-10V6l-8-4Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>
+            <div><h3 id="verification-title" class="text-sm font-bold">Human verification</h3><p class="text-xs text-slate-500 dark:text-slate-400">Enter the four digits shown.</p></div>
+          </div>
+          <div class="flex items-center gap-2">
+            <div class="flex-1 min-w-0 rounded-lg bg-slate-50 border border-slate-200 min-h-[56px] flex justify-center items-center overflow-hidden"><img id="captcha-image" width="208" height="66" class="w-full max-w-[208px] h-auto" alt="Four-digit verification image" hidden><span id="captcha-placeholder" class="text-xs text-slate-500">Loading code...</span></div>
+            <button type="button" id="captcha-refresh" onclick="loadCaptcha()" aria-label="Refresh verification code" title="Get a new code" class="shrink-0 w-12 h-12 rounded-xl border border-slate-300 dark:border-slate-600 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 1 0-2.2 5.5M20 4v7h-7"/></svg></button>
+          </div>
+          <label class="block text-xs font-bold" for="captcha-answer">Verification code</label>
+          <input id="captcha-answer" name="captchaAnswer" inputmode="numeric" autocomplete="off" pattern="[0-9]{4}" maxlength="4" placeholder="4-digit code" required class="w-full rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 px-3 py-2.5 text-base font-semibold tracking-widest">
+          <p id="captcha-status" class="text-xs text-slate-500" role="status" aria-live="polite"></p>
+        </section>
+
         <div id="login-error" class="hidden p-3 rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 text-xs font-medium"></div>
 
-        <button type="submit" id="login-btn" class="w-full py-3.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-sm shadow-md shadow-red-600/30 transition">
+        <button type="submit" id="login-btn" disabled class="w-full py-3.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-sm shadow-md shadow-red-600/30 transition">
           Sign In to Portal
         </button>
       </form>
@@ -85,7 +100,7 @@ export function renderLoginPage(resetPage=false): string {
   <script>
     let passwordResetToken='';
     function openForgot(){document.getElementById('login-form').classList.add('hidden');document.getElementById('forgot-toggle').classList.add('hidden');document.getElementById('forgot-form').classList.remove('hidden');}
-    function closeForgot(){if(location.pathname==='/password-reset'){location.href='/login';return;}document.getElementById('forgot-form').classList.add('hidden');document.getElementById('login-form').classList.remove('hidden');document.getElementById('forgot-toggle').classList.remove('hidden');}
+    function closeForgot(){if(location.pathname==='/password-reset'){location.href='/login';return;}document.getElementById('forgot-form').classList.add('hidden');document.getElementById('login-form').classList.remove('hidden');document.getElementById('forgot-toggle').classList.remove('hidden');loadCaptcha();}
     function showNewPassword(show){document.querySelectorAll('#reset-form input[name="password"],#reset-form input[name="confirm"]').forEach(el=>el.type=show?'text':'password');}
     function generateNewPassword(){const chars='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%_-';const bytes=crypto.getRandomValues(new Uint8Array(20));const password=Array.from(bytes,b=>chars[b%chars.length]).join('');document.querySelectorAll('#reset-form input[name="password"],#reset-form input[name="confirm"]').forEach(el=>el.value=password);document.getElementById('reset-status').textContent='Strong password generated. Show it briefly or let your password manager save it.';}
     function cancelReset(){passwordResetToken='';document.getElementById('reset-form').reset();showNewPassword(false);document.getElementById('reset-form').classList.add('hidden');closeForgot();}
@@ -93,6 +108,12 @@ export function renderLoginPage(resetPage=false): string {
     async function finishPasswordReset(e){e.preventDefault();const fd=new FormData(e.target),status=document.getElementById('reset-status'),button=e.target.querySelector('button');if(fd.get('password')!==fd.get('confirm')){status.textContent='Passwords do not match.';return;}button.disabled=true;try{const res=await fetch('/api/auth/reset-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:passwordResetToken,password:fd.get('password')})});const d=await res.json();if(!res.ok){status.textContent=d.error||'Reset failed';return;}passwordResetToken='';alert(d.message+' Username (mobile): '+d.username);location.href='/login';}catch{status.textContent='Unable to connect.'}finally{button.disabled=false;}}
     if(location.pathname==='/password-reset'){openForgot();document.getElementById('demo-accounts').classList.add('hidden');}
     const resetFragment=new URLSearchParams(location.hash.slice(1)).get('reset');if(resetFragment&&/^[a-f0-9]{64}$/.test(resetFragment)){passwordResetToken=resetFragment;history.replaceState(null,'',location.pathname);document.getElementById('login-form').classList.add('hidden');document.getElementById('forgot-toggle').classList.add('hidden');document.getElementById('forgot-form').classList.add('hidden');document.getElementById('demo-accounts').classList.add('hidden');document.getElementById('reset-form').classList.remove('hidden');fetch('/api/auth/reset-identity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:passwordResetToken})}).then(async r=>{const d=await r.json();document.getElementById('reset-identity').textContent=r.ok?'Account: '+d.name+' · Username (mobile): '+d.username:d.error;}).catch(()=>{document.getElementById('reset-identity').textContent='Unable to verify link.'});}
+
+    let captchaToken='',captchaLoading=false,captchaExpires=0;
+    async function loadCaptcha(){if(captchaLoading)return;captchaLoading=true;captchaToken='';const btn=document.getElementById('login-btn'),input=document.getElementById('captcha-answer'),img=document.getElementById('captcha-image'),placeholder=document.getElementById('captcha-placeholder'),status=document.getElementById('captcha-status'),refresh=document.getElementById('captcha-refresh');btn.disabled=true;refresh.disabled=true;input.value='';img.hidden=true;placeholder.hidden=false;placeholder.textContent='Loading code...';status.textContent='';try{const r=await fetch('/api/auth/captcha',{cache:'no-store'}),d=await r.json();if(!r.ok||!d.token||!d.image)throw Error(d.error||'Could not load verification.');captchaToken=d.token;captchaExpires=d.expires;img.src=d.image;img.hidden=false;placeholder.hidden=true;btn.disabled=false;}catch(e){placeholder.textContent='Code unavailable';status.textContent=e.message||'Refresh to try again.';}finally{captchaLoading=false;refresh.disabled=false;}}
+    document.getElementById('captcha-answer').addEventListener('input',e=>{e.target.value=e.target.value.replace(/[^0-9]/g,'').slice(0,4)});
+    if(!document.getElementById('login-form').classList.contains('hidden'))loadCaptcha();
+
     function fillDemo(phone, pass) {
       document.getElementById('login-phone').value = phone;
       document.getElementById('login-password').value = pass;
@@ -102,6 +123,8 @@ export function renderLoginPage(resetPage=false): string {
       e.preventDefault();
       const phone = document.getElementById('login-phone').value.trim();
       const password = document.getElementById('login-password').value;
+      const captchaAnswer=document.getElementById('captcha-answer').value;
+      if(!captchaToken||captchaExpires<=Date.now()){await loadCaptcha();document.getElementById('captcha-status').textContent='Enter the refreshed code.';return;}
       const errBox = document.getElementById('login-error');
       const btn = document.getElementById('login-btn');
 
@@ -113,15 +136,15 @@ export function renderLoginPage(resetPage=false): string {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ mobileNumber: phone, password })
+          body: JSON.stringify({ mobileNumber: phone, password, captchaToken, captchaAnswer })
         });
         const data = await res.json();
 
         if (data.error) {
           errBox.innerText = data.error;
           errBox.classList.remove('hidden');
-          btn.disabled = false;
           btn.innerText = 'Sign In to Portal';
+          await loadCaptcha();document.getElementById('captcha-answer').focus();
           return;
         }
 
@@ -134,8 +157,8 @@ export function renderLoginPage(resetPage=false): string {
       } catch (err) {
         errBox.innerText = 'Unable to connect to server. Please try again.';
         errBox.classList.remove('hidden');
-        btn.disabled = false;
         btn.innerText = 'Sign In to Portal';
+        await loadCaptcha();
       }
     }
   </script>

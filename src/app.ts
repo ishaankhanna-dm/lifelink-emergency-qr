@@ -1,3 +1,4 @@
+import { isAdmin } from './workspace.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import fs from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
@@ -137,13 +138,13 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
     }
 
     // 6. Sign In Page (/login)
-    if (pathname === '/login') {
-      if (currentUser) {
-        res.writeHead(302, { Location: currentUser.role === 'admin' ? '/admin' : '/staff' });
+    if (pathname === '/login' || pathname === '/password-reset') {
+      if (currentUser && pathname==='/login') {
+        res.writeHead(302, { Location: isAdmin(currentUser) ? '/admin' : '/staff' });
         res.end();
         return;
       }
-      const bodyHtml = renderLoginPage();
+      const bodyHtml = renderLoginPage(pathname==='/password-reset');
       const fullHtml = renderLayout('Staff & Admin Sign In', bodyHtml, pathname, currentUser);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(fullHtml);
@@ -196,12 +197,12 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
         res.end();
         return;
       }
-      if (currentUser.role === 'admin' && pathname === '/dashboard') {
+      if (isAdmin(currentUser) && pathname === '/dashboard') {
         res.writeHead(302, { Location: '/admin' });
         res.end();
         return;
       }
-      if(currentUser.role==='admin'){res.writeHead(302,{Location:'/admin'});res.end();return;}
+      if(isAdmin(currentUser)){res.writeHead(302,{Location:'/admin'});res.end();return;}
       const bodyHtml = renderOperations(currentUser,url);
       const fullHtml = renderLayout('Staff Operations Portal', bodyHtml, pathname, currentUser);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -211,7 +212,7 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
 
     // 11. Administrator Panel (/admin)
     if (pathname === '/admin') {
-      if (!currentUser || currentUser.role !== 'admin') {
+      if (!isAdmin(currentUser)) {
         res.writeHead(302, { Location: '/login' });
         res.end();
         return;

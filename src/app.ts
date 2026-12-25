@@ -9,7 +9,7 @@ import { renderEmergencyScanPage } from './views/emergency.ts';
 import { renderAdminPage } from './views/admin.ts';
 import { renderStaffPage } from './views/staff.ts';
 import { renderCustomerRegisterPage } from './views/customer_register.ts';
-import { renderCustomerProfilePage } from './views/customer_profile.ts';
+import { renderDossier, renderStaffDetail } from './dossier.ts';
 import { renderLoginPage, renderRegisterPage } from './views/auth.ts';
 import { EmergencyService } from './services/emergency.ts';
 import { Database } from './db/database.ts';
@@ -174,58 +174,19 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
       return;
     }
 
-    // 9. Single Customer Profile View (/customer/:id)
-    const customerMatch = pathname.match(/^\/customer\/(\d+)$/);
-    if (customerMatch) {
-      if (!currentUser) {
-        res.writeHead(302, { Location: '/login' });
-        res.end();
-        return;
-      }
-      const customerId = parseInt(customerMatch[1], 10);
-      const db = Database.get();
-
-      const customer = db.prepare(`
-        SELECT c.*, u.full_name as creator_name
-        FROM customers c
-        LEFT JOIN users u ON c.created_by_user_id = u.id
-        WHERE c.id = ?
-      `).get(customerId) as any;
-
-      if (!customer) {
-        res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(renderLayout('Customer Not Found', '<div class="p-12 text-center text-red-600 font-bold">Customer record not found.</div>', pathname, currentUser));
-        return;
-      }
-      if(currentUser.role!=='admin'&&(customer.created_by_user_id!==currentUser.id||customer.workflow_status==='trash')){res.writeHead(403);res.end('Not authorized for this customer.');return;}
-
-      const vehicles = db.prepare(`
-        SELECT v.*, q.public_token, q.status as qr_status, ep.blood_group, ep.blood_group_status,
-               si.status as installation_status,
-               (SELECT count(*) FROM qr_scan_logs WHERE vehicle_id = v.id) as scan_count
-        FROM vehicles v
-        LEFT JOIN qr_codes q ON v.id = q.vehicle_id
-        LEFT JOIN emergency_profiles ep ON v.id = ep.vehicle_id
-        LEFT JOIN sticker_installations si ON v.id = si.vehicle_id
-        WHERE v.customer_id = ?
-        ORDER BY v.id ASC
-      `).all(customerId) as any[];
-
-      const documents = db.prepare(`
-        SELECT * FROM customer_documents WHERE customer_id = ? ORDER BY id ASC
-      `).all(customerId) as any[];
-
-      const serviceRecord = db.prepare(`
-        SELECT * FROM service_records WHERE customer_id = ? ORDER BY id DESC LIMIT 1
-      `).get(customerId) as any;
-
-      const label=STATUS[customer.workflow_status]||'Pending approval';
-      const banner='<div class="max-w-6xl mx-auto mt-5 p-4 rounded-xl bg-amber-50 text-amber-950 border border-amber-200 font-bold">Customer status: '+esc(label)+(customer.workflow_status==='published'?' · Emergency QR active if not revoked':' · Emergency details remain inactive')+(currentUser.role==='admin'?' · <a class="underline" href="/admin?tab=customers&q='+encodeURIComponent(customer.customer_id)+'">Manage approval / status</a>':'')+'</div>';
-      const bodyHtml = banner+renderCustomerProfilePage(escapeRecord(customer), escapeRecord(vehicles), escapeRecord(documents), escapeRecord(serviceRecord), escapeRecord(currentUser)).replace('Active Member',esc(label)).replace(/<button onclick="printDecal\([^\n]*?">[\s\S]*?<\/button>/g,'');
-      const fullHtml = renderLayout(`${esc(customer.full_name)} Dossier`, bodyHtml, pathname, currentUser);
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(fullHtml);
-      return;
+    // 9. Customer dossier and admin-only editor
+    const customerMatch=pathname.match(/^\/customer\/(\d+)(\/edit)?$/);
+    if(customerMatch){
+      if(!currentUser){res.writeHead(302,{Location:'/login'});res.end();return;}
+      const d=renderDossier(currentUser,Number(customerMatch[1]),Boolean(customerMatch[2]));
+      res.writeHead(d.status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'});
+      res.end(d.status===200?renderLayout(customerMatch[2]?'Edit customer':'Customer dossier',d.html,pathname,currentUser):d.html);return;
+    }
+    const staffDetail=pathname.match(/^\/admin\/staff\/(\d+)$/);
+    if(staffDetail){
+      if(!currentUser||currentUser.role!=='admin'){res.writeHead(403);res.end('Super Admin privilege required.');return;}
+      const html=renderStaffDetail(currentUser,Number(staffDetail[1]));
+      res.writeHead(html?200:404,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'});res.end(html?renderLayout('Staff details',html,pathname,currentUser):'Staff not found.');return;
     }
 
     // 10. Staff Portal (/staff or legacy /dashboard)

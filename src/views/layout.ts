@@ -1,3 +1,4 @@
+import { isAdmin, roleLabel, unreadCount } from '../workspace.ts';
 export function renderLayout(title: string, bodyContent: string, currentPath: string = '/', user: any = null): string {
   const isEmergencyPage = currentPath.startsWith('/emergency/') || currentPath.startsWith('/scan/');
 
@@ -122,7 +123,7 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
           </div>
         </a>
 
-        ${user ? `<form action="${user.role==='admin'?'/admin':'/staff'}" method="get" class="hidden lg:flex flex-1 max-w-md items-center gap-1.5 min-w-0"><input type="hidden" name="tab" value="qr-lookup"><input required name="qr" type="search" aria-label="Search barcode ID" placeholder="Search barcode / QR ID" class="w-full min-w-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm px-3 py-2"><button class="shrink-0 font-bold rounded-xl bg-red-600 text-white px-3 py-2 text-sm">Search</button></form>` : ''}
+        ${user ? `<form action="${isAdmin(user)?'/admin':'/staff'}" method="get" class="hidden lg:flex flex-1 max-w-md items-center gap-1.5 min-w-0"><input type="hidden" name="tab" value="qr-lookup"><input required name="qr" type="search" aria-label="Search barcode ID" placeholder="Search barcode / QR ID" class="w-full min-w-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm px-3 py-2"><button class="shrink-0 font-bold rounded-xl bg-red-600 text-white px-3 py-2 text-sm">Search</button></form>` : ''}
         <!-- Desktop Navigation Links -->
         <nav class="${user ? 'hidden' : 'hidden xl:flex'} items-center gap-5 text-sm font-semibold text-slate-600 dark:text-slate-300">
           <a href="/#how-it-works" class="hover:text-red-600 dark:hover:text-red-400 transition">How It Works</a>
@@ -152,9 +153,9 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
 
           ${user ? `
             <div class="flex items-center space-x-2">
-              <a href="${user.role === 'admin' ? '/admin' : '/staff'}" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white dark:bg-slate-800 hover:bg-slate-800 transition flex items-center gap-1.5 shadow-sm">
+              <a href="${isAdmin(user) ? '/admin' : '/staff'}?tab=notifications" class="rounded-xl border border-slate-300 px-2 py-2 text-xs font-bold" aria-label="Notifications">🔔 ${unreadCount(user)}</a><a href="${isAdmin(user) ? '/admin' : '/staff'}" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white dark:bg-slate-800 hover:bg-slate-800 transition flex items-center gap-1.5 shadow-sm">
                 <svg class="w-3.5 h-3.5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
-                <span>${user.role === 'admin' ? 'Admin' : 'Staff'}</span>
+                <span>${roleLabel(user.role)}</span>
               </a>
               <a href="/customer/new" class="px-3 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition shadow-sm hidden sm:inline-flex items-center gap-1">
                 + Register Customer
@@ -174,7 +175,7 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
         </div>
       </div>
     </div>
-  ${user ? `<form action="${user.role==='admin'?'/admin':'/staff'}" method="get" class="lg:hidden flex gap-2 px-4 pb-3"><input type="hidden" name="tab" value="qr-lookup"><input required name="qr" type="search" aria-label="Search barcode ID" placeholder="Search barcode / QR ID" class="grow min-w-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm"><button class="shrink-0 rounded-xl bg-red-600 px-3 py-2 text-sm font-bold text-white">Search</button></form>` : `<details class="xl:hidden border-t border-slate-100 dark:border-slate-800 px-4 py-2"><summary class="cursor-pointer text-sm font-semibold text-slate-700 dark:text-slate-200">Explore LIFE-LINK</summary><nav class="grid grid-cols-2 sm:grid-cols-3 gap-2 py-3 text-sm"><a href="/#how-it-works">How it works</a><a href="/#features">Features</a><a href="/#privacy">Privacy</a><a href="/#sticker">Vehicle sticker</a><a href="/#pricing">Pricing</a><button onclick="openEnquiryModal()" class="text-red-600 font-bold text-left">Get sticker</button></nav></details>`}
+  ${user ? `<form action="${isAdmin(user)?'/admin':'/staff'}" method="get" class="lg:hidden flex gap-2 px-4 pb-3"><input type="hidden" name="tab" value="qr-lookup"><input required name="qr" type="search" aria-label="Search barcode ID" placeholder="Search barcode / QR ID" class="grow min-w-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm"><button class="shrink-0 rounded-xl bg-red-600 px-3 py-2 text-sm font-bold text-white">Search</button></form>` : `<details class="xl:hidden border-t border-slate-100 dark:border-slate-800 px-4 py-2"><summary class="cursor-pointer text-sm font-semibold text-slate-700 dark:text-slate-200">Explore LIFE-LINK</summary><nav class="grid grid-cols-2 sm:grid-cols-3 gap-2 py-3 text-sm"><a href="/#how-it-works">How it works</a><a href="/#features">Features</a><a href="/#privacy">Privacy</a><a href="/#sticker">Vehicle sticker</a><a href="/#pricing">Pricing</a><button onclick="openEnquiryModal()" class="text-red-600 font-bold text-left">Get sticker</button></nav></details>`}
   </header>
   ` : ''}
 
@@ -185,7 +186,7 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
 
   ${!isEmergencyPage ? `
   <!-- Footer -->
-  ${user ? `<footer class="bg-slate-900 text-white px-4 py-6"><div class="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-4"><div><p class="font-black text-lg">LIFE-LINK</p><p class="text-xs text-slate-300">Protected operations workspace · sample data only</p></div><div class="flex flex-wrap gap-3 text-sm"><a href="${user.role==='admin'?'/admin':'/staff'}">Dashboard</a><a href="/">Website</a><span class="text-slate-300">Emergency: 112</span></div><p class="text-xs text-slate-400 w-full border-t border-slate-700 pt-2">&copy; 2026 LIFE-LINK Emergency Vehicle Safety System.</p></div></footer>` : `<footer class="bg-slate-900 text-slate-300 pt-10 pb-7 border-t border-slate-800 text-sm">
+  ${user ? `<footer class="bg-slate-900 text-white px-4 py-6"><div class="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-4"><div><p class="font-black text-lg">LIFE-LINK</p><p class="text-xs text-slate-300">Protected operations workspace · sample data only</p></div><div class="flex flex-wrap gap-3 text-sm"><a href="${isAdmin(user)?'/admin':'/staff'}">Dashboard</a><a href="/">Website</a><span class="text-slate-300">Emergency: 112</span></div><p class="text-xs text-slate-400 w-full border-t border-slate-700 pt-2">&copy; 2026 LIFE-LINK Emergency Vehicle Safety System.</p></div></footer>` : `<footer class="bg-slate-900 text-slate-300 pt-10 pb-7 border-t border-slate-800 text-sm">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8 mb-8">
         <div class="space-y-4">
@@ -378,6 +379,6 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
       }
     }
   </script>
-</body>
+<script>document.addEventListener('click',async e=>{const b=e.target.closest('[data-copy-qr]');if(!b)return;try{await navigator.clipboard.writeText(b.dataset.copyQr);const old=b.textContent;b.textContent='Copied';setTimeout(()=>b.textContent=old,1500)}catch{window.prompt('Copy QR ID',b.dataset.copyQr)}});</script></body>
 </html>`;
 }

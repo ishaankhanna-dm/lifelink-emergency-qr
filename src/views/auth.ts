@@ -1,7 +1,7 @@
 // LIFE-LINK: Authentication Portal for Staff & Super Admin
 // Organization employees only (Customers do not log in)
 
-export function renderLoginPage(): string {
+export function renderLoginPage(resetPage=false): string {
   return `
   <!-- STAFF & ADMIN SIGN IN -->
   <div class="min-h-[80vh] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8 bg-slate-50 dark:bg-slate-950 transition-colors">
@@ -12,14 +12,14 @@ export function renderLoginPage(): string {
         <div class="w-12 h-12 bg-red-600 rounded-2xl flex items-center justify-center text-white mx-auto shadow-md shadow-red-500/20">
           <svg class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
         </div>
-        <h2 class="text-2xl font-black text-slate-900 dark:text-white tracking-tight">Staff &amp; Admin Sign In</h2>
+        <h2 class="text-2xl font-black text-slate-900 dark:text-white tracking-tight">${resetPage?"Password reset":"Staff &amp; Admin Sign In"}</h2>
         <p class="text-xs text-slate-500 dark:text-slate-400">
           Official LIFE-LINK Operations Portal. Vehicle records and safety stickers are managed exclusively by authorized personnel.
         </p>
       </div>
 
       <!-- Quick Demo Access Buttons -->
-      <div class="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2">
+      <div id="demo-accounts" class="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2">
         <div class="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-center">
           One-Click Demo Test Accounts
         </div>
@@ -55,7 +55,7 @@ export function renderLoginPage(): string {
         </button>
       </form>
 
-      <button id="forgot-toggle" type="button" onclick="openForgot()" class="w-full text-center text-sm font-bold text-red-600 dark:text-red-400 hover:underline">Forgot password?</button>
+      <button id="forgot-toggle" type="button" onclick="location.href='/password-reset'" class="w-full text-center text-sm font-bold text-red-600 dark:text-red-400 hover:underline">Forgot password?</button>
       <form id="forgot-form" class="hidden rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3" onsubmit="forgotPassword(event)">
         <h3 class="font-black">Request a password reset</h3>
         <p class="text-sm text-slate-500">Enter your registered email address or mobile number. A verified Super Admin or system owner will handle the request.</p>
@@ -65,7 +65,7 @@ export function renderLoginPage(): string {
         <button type="button" onclick="closeForgot()" class="text-sm font-bold text-red-600">Back to sign in</button>
       </form>
       <form id="reset-form" class="hidden rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3" onsubmit="finishPasswordReset(event)">
-        <h3 class="font-black text-lg">Set a new password</h3><p class="text-sm text-slate-500">This secure link is valid once, for 30 minutes. Your username remains unchanged.</p>
+        <h3 class="font-black text-lg">Set a new password</h3><p id="reset-identity" class="text-sm font-bold">Validating secure link…</p><p class="text-sm text-slate-500">This secure link is valid once, for 30 minutes. Your username remains unchanged.</p>
         <label class="block text-sm font-bold">New password (12+ characters)<input required name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" class="w-full border rounded-xl bg-slate-50 dark:bg-slate-800 p-3 mt-1"></label>
         <label class="block text-sm font-bold">Confirm new password<input required name="confirm" type="password" minlength="12" maxlength="128" autocomplete="new-password" class="w-full border rounded-xl bg-slate-50 dark:bg-slate-800 p-3 mt-1"></label>
         <div class="flex flex-wrap items-center gap-3"><button type="button" onclick="generateNewPassword()" class="rounded-lg border border-slate-300 p-2 text-sm font-bold">Generate strong password</button><label class="text-sm"><input type="checkbox" onchange="showNewPassword(this.checked)"> Show password</label></div>
@@ -85,13 +85,14 @@ export function renderLoginPage(): string {
   <script>
     let passwordResetToken='';
     function openForgot(){document.getElementById('login-form').classList.add('hidden');document.getElementById('forgot-toggle').classList.add('hidden');document.getElementById('forgot-form').classList.remove('hidden');}
-    function closeForgot(){document.getElementById('forgot-form').classList.add('hidden');document.getElementById('login-form').classList.remove('hidden');document.getElementById('forgot-toggle').classList.remove('hidden');}
+    function closeForgot(){if(location.pathname==='/password-reset'){location.href='/login';return;}document.getElementById('forgot-form').classList.add('hidden');document.getElementById('login-form').classList.remove('hidden');document.getElementById('forgot-toggle').classList.remove('hidden');}
     function showNewPassword(show){document.querySelectorAll('#reset-form input[name="password"],#reset-form input[name="confirm"]').forEach(el=>el.type=show?'text':'password');}
     function generateNewPassword(){const chars='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%_-';const bytes=crypto.getRandomValues(new Uint8Array(20));const password=Array.from(bytes,b=>chars[b%chars.length]).join('');document.querySelectorAll('#reset-form input[name="password"],#reset-form input[name="confirm"]').forEach(el=>el.value=password);document.getElementById('reset-status').textContent='Strong password generated. Show it briefly or let your password manager save it.';}
     function cancelReset(){passwordResetToken='';document.getElementById('reset-form').reset();showNewPassword(false);document.getElementById('reset-form').classList.add('hidden');closeForgot();}
     async function forgotPassword(e){e.preventDefault();const status=document.getElementById('forgot-status'),button=e.target.querySelector('button[type="submit"]')||e.target.querySelector('button');button.disabled=true;try{const res=await fetch('/api/auth/forgot-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identifier:new FormData(e.target).get('identifier')})});const data=await res.json();status.textContent=data.message||data.error;}catch{status.textContent='Unable to connect. Try again later.'}finally{button.disabled=false;}}
-    async function finishPasswordReset(e){e.preventDefault();const fd=new FormData(e.target),status=document.getElementById('reset-status'),button=e.target.querySelector('button');if(fd.get('password')!==fd.get('confirm')){status.textContent='Passwords do not match.';return;}button.disabled=true;try{const res=await fetch('/api/auth/reset-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:passwordResetToken,password:fd.get('password')})});const d=await res.json();if(!res.ok){status.textContent=d.error||'Reset failed';return;}passwordResetToken='';alert(d.message);cancelReset();}catch{status.textContent='Unable to connect.'}finally{button.disabled=false;}}
-    const resetFragment=new URLSearchParams(location.hash.slice(1)).get('reset');if(resetFragment&&/^[a-f0-9]{64}$/.test(resetFragment)){passwordResetToken=resetFragment;history.replaceState(null,'',location.pathname);document.getElementById('login-form').classList.add('hidden');document.getElementById('forgot-toggle').classList.add('hidden');document.getElementById('reset-form').classList.remove('hidden');}
+    async function finishPasswordReset(e){e.preventDefault();const fd=new FormData(e.target),status=document.getElementById('reset-status'),button=e.target.querySelector('button');if(fd.get('password')!==fd.get('confirm')){status.textContent='Passwords do not match.';return;}button.disabled=true;try{const res=await fetch('/api/auth/reset-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:passwordResetToken,password:fd.get('password')})});const d=await res.json();if(!res.ok){status.textContent=d.error||'Reset failed';return;}passwordResetToken='';alert(d.message+' Username (mobile): '+d.username);location.href='/login';}catch{status.textContent='Unable to connect.'}finally{button.disabled=false;}}
+    if(location.pathname==='/password-reset'){openForgot();document.getElementById('demo-accounts').classList.add('hidden');}
+    const resetFragment=new URLSearchParams(location.hash.slice(1)).get('reset');if(resetFragment&&/^[a-f0-9]{64}$/.test(resetFragment)){passwordResetToken=resetFragment;history.replaceState(null,'',location.pathname);document.getElementById('login-form').classList.add('hidden');document.getElementById('forgot-toggle').classList.add('hidden');document.getElementById('forgot-form').classList.add('hidden');document.getElementById('demo-accounts').classList.add('hidden');document.getElementById('reset-form').classList.remove('hidden');fetch('/api/auth/reset-identity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:passwordResetToken})}).then(async r=>{const d=await r.json();document.getElementById('reset-identity').textContent=r.ok?'Account: '+d.name+' · Username (mobile): '+d.username:d.error;}).catch(()=>{document.getElementById('reset-identity').textContent='Unable to verify link.'});}
     function fillDemo(phone, pass) {
       document.getElementById('login-phone').value = phone;
       document.getElementById('login-password').value = pass;
@@ -125,7 +126,7 @@ export function renderLoginPage(): string {
         }
 
         // Direct user based on role
-        if (data.user?.role === 'admin') {
+        if (['admin','manager'].includes(data.user?.role)) {
           window.location.href = '/admin';
         } else {
           window.location.href = '/staff';

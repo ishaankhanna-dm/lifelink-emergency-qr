@@ -1,5 +1,5 @@
 import { handleCms } from './cms.ts';
-import { scannerInit, scannerAllowed, renderScannerGate, scannerVerifyPath, scannerProfileViewed, scannerForget } from './scanner.ts';
+import { scannerInit, scannerAllowed, renderScannerGate, scannerVerifyPath, scannerProfileViewed, scannerForget, scannerVerifiedName } from './scanner.ts';
 import { isAdmin } from './workspace.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import fs from 'node:fs';
@@ -136,7 +136,7 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
       if(!inactive&&result.status==='valid')scannerProfileViewed(req,token);
       // Escape data before rendering and avoid interpolating a contact name into inline JS.
       let bodyHtml = renderEmergencyScanPage(escapeRecord(result), token).replace(/onclick="logHelperAction\('([^']*)', '([^']*)', '[^"]*'\)"/g, 'onclick="logHelperAction(\'$1\', \'$2\', \'contact\')"');
-      if(!inactive&&result.status==='valid')bodyHtml=bodyHtml.replace('<div class="max-w-xl w-full mx-auto px-4 py-5 space-y-5">','<div class="max-w-xl w-full mx-auto px-4 py-5 space-y-5"><div class="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs"><span class="font-semibold">Mobile verified on this browser</span><form method="post" action="/scan/forget/'+esc(token)+'"><button class="text-red-600 font-bold underline" type="submit">Not you? Verify again</button></form></div>');
+      if(!inactive&&result.status==='valid')bodyHtml=bodyHtml.replace('<div class="max-w-xl w-full mx-auto px-4 py-5 space-y-5">','<div class="max-w-xl w-full mx-auto px-4 py-5 space-y-5"><div class="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs"><span class="font-semibold">Mobile verified on this browser as '+esc(scannerVerifiedName(req,token))+'</span><form method="post" action="/scan/forget/'+esc(token)+'"><button class="text-red-600 font-bold underline" type="submit">Not you? Verify again</button></form></div>');
       const vehicleName = 'data' in result && result.data?.vehicle ? `${esc(result.data.vehicle.registrationNumber)} Emergency Assistance` : 'Emergency Portal';
       const fullHtml = renderLayout(vehicleName, bodyHtml, pathname, currentUser);
 

@@ -49,9 +49,20 @@ export function distributionAction(user:R,path:string,body:R){
   return {status:200,data:{success:true,count}};
  }
  if(path==='/api/operations/batch-reset'){
-  if(!admin)throw Error('Super Distributor access required.');
+  if(user.owner!==true)throw Error('Website Owner access required.');
   const batch=String(body.batch||'');
   const count=tx(()=>{const result=d.prepare("UPDATE sticker_batches SET cancelled_at=CURRENT_TIMESTAMP,cancelled_by=? WHERE approved_at IS NULL AND cancelled_at IS NULL AND NOT EXISTS(SELECT 1 FROM qr_inventory i WHERE i.batch=sticker_batches.batch)"+(batch?' AND batch=?':'')).run(user.id,...(batch?[batch]:[]));const n=Number(result.changes);if(n)logActivity(user.id,'cancel_sticker_batch_requests','qr_batch',batch||null,n+' pending requests cancelled; no sticker IDs changed');return n;});
+  return {status:200,data:{success:true,count}};
+ }
+ if(path==='/api/operations/deallocate'||path==='/api/operations/sticker-remove'){
+  const remove=path.endsWith('sticker-remove');if(remove?user.owner!==true:!admin)throw Error(remove?'Website Owner access required.':'Super Distributor access required.');
+  const batch=String(body.batch||''),tokens=Array.isArray(body.tokens)?[...new Set(body.tokens.map(String))]:[];if((!batch&&!tokens.length)||(batch&&tokens.length)||tokens.length>1000||(!remove&&batch))throw Error('Select valid QR IDs or an eligible batch.');
+  const count=tx(()=>{const base="vehicle_id IS NULL AND assigned_at IS NULL AND retired=0 AND NOT EXISTS(SELECT 1 FROM qr_codes q WHERE q.public_token=qr_inventory.token)";
+    const rows:R[]=batch?d.prepare('SELECT * FROM qr_inventory WHERE batch=? AND retired=0').all(batch) as R[]:tokens.map(token=>d.prepare('SELECT * FROM qr_inventory WHERE token=?').get(token) as R);
+    if(!rows.length||rows.some(r=>!r||r.retired||r.vehicle_id||r.assigned_at||(remove?!!r.allocated_to:!r.allocated_to)||d.prepare('SELECT id FROM qr_codes WHERE public_token=?').get(r.token)))throw Error(remove?'Only unallotted, never customer-assigned IDs can be removed. For a mixed batch, select unallotted IDs individually.':'Only allotted stickers not yet linked to customers can be de-allotted.');
+    const stmt=d.prepare('UPDATE qr_inventory SET '+(remove?'retired=1':'allocated_to=NULL,allocated_at=NULL')+' WHERE token=? AND '+base+(remove?' AND allocated_to IS NULL':' AND allocated_to IS NOT NULL'));
+    const hist=d.prepare('INSERT INTO qr_history_events(token,action,actor) VALUES(?,?,?)');for(const r of rows){if(!stmt.run(r.token).changes)throw Error('Stock changed; refresh and retry.');hist.run(r.token,remove?'retired_by_owner':'deallotted_from_'+r.allocated_to,user.id);}
+    logActivity(user.id,remove?'remove_unallotted_stickers':'deallocate_stickers','qr_batch',batch||null,rows.length+' QR IDs '+(remove?'retired by Owner, never deleted':'returned to unallocated stock')+(remove?'':'; previous account IDs '+[...new Set(rows.map(r=>r.allocated_to))].join(', ')));return rows.length;});
   return {status:200,data:{success:true,count}};
  }
  if(path==='/api/operations/allocate'){

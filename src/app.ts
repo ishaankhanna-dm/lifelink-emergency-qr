@@ -1,3 +1,4 @@
+import { publicDistributor } from './distribution.ts';
 import { handleCms } from './cms.ts';
 import { scannerInit, scannerAllowed, renderScannerGate, scannerVerifyPath, scannerProfileViewed, scannerForget, scannerVerifiedName } from './scanner.ts';
 import { isAdmin } from './workspace.ts';
@@ -137,6 +138,7 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
       // Escape data before rendering and avoid interpolating a contact name into inline JS.
       let bodyHtml = renderEmergencyScanPage(escapeRecord(result), token).replace(/onclick="logHelperAction\('([^']*)', '([^']*)', '[^"]*'\)"/g, 'onclick="logHelperAction(\'$1\', \'$2\', \'contact\')"');
       if(!inactive&&result.status==='valid')bodyHtml=bodyHtml.replace('<div class="max-w-xl w-full mx-auto px-4 py-5 space-y-5">','<div class="max-w-xl w-full mx-auto px-4 py-5 space-y-5"><div class="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs"><span class="font-semibold">Mobile verified on this browser as '+esc(scannerVerifiedName(req,token))+'</span><form method="post" action="/scan/forget/'+esc(token)+'"><button class="text-red-600 font-bold underline" type="submit">Not you? Verify again</button></form></div>');
+      if(result.status!=='not_found'){const d=publicDistributor(token),phone=String(d?.mobile_number||'').replace(/[^0-9+]/g,'');bodyHtml+='<section class="max-w-xl mx-auto px-4 py-5"><div class="rounded-2xl border bg-white dark:bg-slate-900 p-5 space-y-3"><h2 class="font-black text-lg">Contact your distributor</h2>'+(d&&phone?'<p>'+esc(d.full_name)+'</p><a class="inline-block bg-red-600 text-white rounded-xl px-4 py-2 font-bold" href="tel:'+esc(phone)+'">Call '+esc(phone)+'</a>':'<p>Contact LIFE-LINK for assistance.</p>')+'<p class="text-sm">For sticker activation, renewal or assistance, submit a safety enquiry.</p><button type="button" class="inline-block text-red-600 font-bold underline" onclick="openEnquiryModal()">Send an enquiry</button></div></section>';}
       const vehicleName = 'data' in result && result.data?.vehicle ? `${esc(result.data.vehicle.registrationNumber)} Emergency Assistance` : 'Emergency Portal';
       const fullHtml = renderLayout(vehicleName, bodyHtml, pathname, currentUser);
 
@@ -162,7 +164,7 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
         return;
       }
       const bodyHtml = renderLoginPage(pathname==='/password-reset');
-      const fullHtml = renderLayout('Staff & Admin Sign In', bodyHtml, pathname, currentUser);
+      const fullHtml = renderLayout('Distributor & Super Distributor Sign In', bodyHtml, pathname, currentUser);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(fullHtml);
       return;
@@ -177,7 +179,7 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
       return;
     }
 
-    // 8. 8-Step Customer Registration (/customer/new) - Staff & Admin Only
+    // 8. 8-Step Customer Registration (/customer/new) - Distributor & Super Distributor Only
     if (pathname === '/customer/new') {
       if (!currentUser) {
         res.writeHead(302, { Location: '/login' });
@@ -202,12 +204,12 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
     }
     const staffDetail=pathname.match(/^\/admin\/staff\/(\d+)$/);
     if(staffDetail){
-      if(!currentUser||currentUser.role!=='admin'){res.writeHead(403);res.end('Super Admin privilege required.');return;}
+      if(!currentUser||currentUser.role!=='admin'){res.writeHead(403);res.end('Super Distributor privilege required.');return;}
       const html=renderStaffDetail(currentUser,Number(staffDetail[1]));
       res.writeHead(html?200:404,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'});res.end(html?renderLayout('Staff details',html,pathname,currentUser):'Staff not found.');return;
     }
 
-    // 10. Staff Portal (/staff or legacy /dashboard)
+    // 10. Distributor Portal (/staff or legacy /dashboard)
     if (pathname === '/staff' || pathname === '/dashboard') {
       if (!currentUser) {
         res.writeHead(302, { Location: '/login' });
@@ -242,7 +244,7 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse): 
     }
 
     if (pathname === '/admin/print') {
-      if(!currentUser||currentUser.role!=='admin'){res.writeHead(403);res.end('Super Admin privilege required.');return;}
+      if(!currentUser||currentUser.role!=='admin'){res.writeHead(403);res.end('Super Distributor privilege required.');return;}
       const html=renderPrintBatch(url);
       res.writeHead(html?200:404,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'});res.end(html||'QR batch not found.');return;
     }

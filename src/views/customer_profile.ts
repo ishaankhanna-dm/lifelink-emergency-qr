@@ -13,7 +13,7 @@ export function renderCustomerProfilePage(customer: any, vehicles: any[], docume
       <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
           <div class="flex items-center space-x-2 text-xs font-bold text-red-600 uppercase tracking-wider mb-1">
-            <a href="${isSuperadmin ? '/admin' : '/staff'}" class="hover:underline">← Back to ${isSuperadmin ? 'Super Admin' : 'Staff'} Portal</a>
+            <a href="${isSuperadmin ? '/admin' : '/staff'}" class="hover:underline">← Back to ${isSuperadmin ? 'Super Distributor' : 'Distributor'} Portal</a>
             <span>•</span>
             <span class="text-slate-500 dark:text-slate-400">Customer ID: ${customer.customer_id}</span>
           </div>

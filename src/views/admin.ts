@@ -1,5 +1,5 @@
-// LIFE-LINK: Super Admin Master Operations Center
-// Comprehensive organization management for Super Admin
+// LIFE-LINK: Super Distributor Master Operations Center
+// Comprehensive organization management for Super Distributor
 
 export function renderAdminPage(): string {
   return `
@@ -11,7 +11,7 @@ export function renderAdminPage(): string {
         <div>
           <div class="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-red-950 border border-red-800/80 text-red-300 text-xs font-bold uppercase tracking-wider mb-2">
             <span class="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
-            <span>Super Admin Headquarters</span>
+            <span>Super Distributor Headquarters</span>
           </div>
           <h1 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
             LIFE-LINK National Operations Platform
@@ -74,7 +74,7 @@ export function renderAdminPage(): string {
         </div>
       </div>
 
-      <!-- Super Admin Master Navigation Tabs -->
+      <!-- Super Distributor Master Navigation Tabs -->
       <div class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
         <div class="flex border-b border-slate-200 dark:border-slate-800 text-xs font-bold overflow-x-auto">
           <button onclick="switchAdminTab('customers')" id="adm-nav-customers" class="adm-tab px-5 py-4 text-red-600 border-b-2 border-red-600 flex items-center gap-1.5 whitespace-nowrap">

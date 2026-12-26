@@ -1,3 +1,4 @@
+import { canUseSticker, dispatchActivations } from '../distribution.ts';
 import {ownerOperationalIdentity,ownerCookie} from '../cms.ts';
 import {scannerOtpAction,scannerAllowed,scannerVerifyPath,scannerProfileViewed,scannerCsv} from '../scanner.ts';
 import { isAdmin, customerAllowed, markNotifications, csvHeader, importCustomers, logActivity } from '../workspace.ts';
@@ -150,7 +151,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
   initOperations();
 
   // Scanner trail exports are restricted to administrators and the Owner.
-  if(pathname==='/api/admin/scanner-export'){const user=getAuthenticatedUser(req);if(!isAdmin(user)){sendJson(res,403,{error:'Administrator privilege required.'});return true;}if(method!=='GET'){sendJson(res,405,{error:'Method not allowed.'});return true;}try{const report=scannerCsv(url.searchParams);logActivity(user.id,'scanner_export','scanner_tracking','all','Exported '+report.count+' scanner tracking rows (filtered CSV).');res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="lifelink-scanner-tracking.csv"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});res.end(report.csv);}catch(e:any){sendJson(res,400,{error:e.message||'Export unavailable.'});}return true;}
+  if(pathname==='/api/admin/scanner-export'){const user=getAuthenticatedUser(req);if(!isAdmin(user)){sendJson(res,403,{error:'Super Distributor privilege required.'});return true;}if(method!=='GET'){sendJson(res,405,{error:'Method not allowed.'});return true;}try{const report=scannerCsv(url.searchParams);logActivity(user.id,'scanner_export','scanner_tracking','all','Exported '+report.count+' scanner tracking rows (filtered CSV).');res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="lifelink-scanner-tracking.csv"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});res.end(report.csv);}catch(e:any){sendJson(res,400,{error:e.message||'Export unavailable.'});}return true;}
 
   // Confidential editing and exports: enforce the role at the API boundary.
   const editMatch=pathname.match(/^\/api\/admin\/customer\/(\d+)\/edit$/);
@@ -160,7 +161,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
   const docMatch=pathname.match(/^\/api\/admin\/document\/(\d+)\/(front|back)$/);
   if(((editMatch||staffEdit)&&method==='POST')||((pathname==='/api/admin/export'||docMatch||evidenceMatch||activationMatch)&&method==='GET')){
     const user=getAuthenticatedUser(req);
-    if(!isAdmin(user)||(staffEdit&&user.role!=='admin')){sendJson(res,403,{error:'Administrator privilege required.'});return true;}
+    if(!isAdmin(user)||(staffEdit&&user.role!=='admin')){sendJson(res,403,{error:'Super Distributor privilege required.'});return true;}
     try{
       if(editMatch||staffEdit){const body=await parseJsonBody(req);sendJson(res,200,editMatch?editCustomer(user,Number(editMatch[1]),body):editStaff(user,Number(staffEdit![1]),body));return true;}
       if(activationMatch){const data=activationPdf(Number(activationMatch[1]),publicBase(url));if(!data){sendJson(res,409,{error:'No approved active vehicle QR.'});return true;}res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="LIFE-LINK-activation.pdf"','Cache-Control':'private, no-store'});res.end(data);return true;}
@@ -181,16 +182,16 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
       if(pathname==='/api/workspace/import-template'&&method==='GET'){res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="lifelink-import-template.csv"','Cache-Control':'private,no-store'});res.end(csvHeader+'\r\n');return true;}
       if(pathname==='/api/workspace/import'&&method==='POST'){const b=await parseJsonBody(req);sendJson(res,201,importCustomers(user,b.csv));return true;}
       if(pathname==='/api/workspace/export'&&method==='GET'){const ids=(url.searchParams.get('ids')||'').split(',').map(Number),format=url.searchParams.get('format')||'zip';if(!['zip','csv','pdf'].includes(format))throw Error('Unknown export format.');if(ids.some(id=>!customerAllowed(user,id))){sendJson(res,403,{error:'A selected record is not accessible.'});return true;}const bytes=exportCustomers(user,ids,publicBase(url),format),ext=format==='csv'?'csv':format==='pdf'&&ids.length===1?'pdf':'zip';res.writeHead(200,{'Content-Type':ext==='pdf'?'application/pdf':ext==='csv'?'text/csv; charset=utf-8':'application/zip','Content-Disposition':'attachment; filename="lifelink-customer-export.'+ext+'"','Cache-Control':'private,no-store','X-Content-Type-Options':'nosniff'});res.end(bytes);return true;}
-      const a=pathname.match(/^\/api\/workspace\/attachment\/(customer|vehicle|document)\/(\d+)\/(photo|vehicle|rc|front|back)$/);if(a&&method==='GET'){const f=attachment(user,a[1],Number(a[2]),a[3]);if(!f){sendJson(res,404,{error:'Attachment unavailable.'});return true;}res.writeHead(200,{'Content-Type':f.mime,'Content-Disposition':(url.searchParams.get('download')==='1'?'attachment':'inline')+'; filename="attachment-'+a[2]+'-'+a[3]+'.'+f.ext+'"','Cache-Control':'private,no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"});res.end(f.bytes);return true;}
+      const a=pathname.match(/^\/api\/workspace\/attachment\/(customer|vehicle|document)\/(\d+)\/(photo|vehicle|rc|front|back|extra-[0-5])$/);if(a&&method==='GET'){const f=attachment(user,a[1],Number(a[2]),a[3]);if(!f){sendJson(res,404,{error:'Attachment unavailable.'});return true;}res.writeHead(200,{'Content-Type':f.mime,'Content-Disposition':(url.searchParams.get('download')==='1'?'attachment':'inline')+'; filename="attachment-'+a[2]+'-'+a[3]+'.'+f.ext+'"','Cache-Control':'private,no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"});res.end(f.bytes);return true;}
       sendJson(res,404,{error:'Unknown workspace action.'});return true;
     }catch(e:any){sendJson(res,400,{error:e.message||'Workspace request failed.'});return true;}
   }
 
   if (pathname.startsWith('/api/operations/') && method === 'POST') {
     const user = getAuthenticatedUser(req);
-    if (!isAdmin(user)) { sendJson(res,403,{error:'Super Admin privilege required.'}); return true; }
+    if (!user||(!isAdmin(user)&&!['/api/operations/batches','/api/operations/qr-toggle'].includes(pathname))) { sendJson(res,403,{error:'Super Distributor privilege required.'}); return true; }
     try {
-      const out=handleOperationsAction(user,pathname,await parseJsonBody(req));
+      const out=handleOperationsAction(user,pathname,await parseJsonBody(req));if(pathname==='/api/operations/customers'&&out.status===200)await dispatchActivations();
       sendJson(res,out.status,out.data);
     } catch {sendJson(res,400,{error:'Invalid request.'});}
     return true;
@@ -253,7 +254,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
       }
 
       if (user.is_active !== 1) {
-        sendJson(res, 403, { error: 'This staff account has been deactivated. Contact Super Admin.' });
+        sendJson(res, 403, { error: 'This distributor account has been deactivated. Contact Super Distributor.' });
         return true;
       }
 
@@ -307,7 +308,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
   if (pathname === '/api/customers' && method === 'POST') {
     const currentUser = getAuthenticatedUser(req);
     if (!currentUser || !canEnroll(currentUser)) {
-      sendJson(res, 401, { error: 'Authentication required. Only Staff or Super Admin can register customers.' });
+      sendJson(res, 401, { error: 'Authentication required. Only Staff or Super Distributor can register customers.' });
       return true;
     }
 
@@ -333,8 +334,8 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
       if(!vehicles.every(v=>[v.registrationNumber,v.brand,v.model,v.colour].every(x=>typeof x==='string'&&x.trim()))){sendJson(res,400,{error:'Enter complete vehicle details.'});return true;}
       db.exec('BEGIN IMMEDIATE');transaction=true;
       for(const token of tokens){
-        const available=db.prepare('SELECT token FROM qr_inventory WHERE token=? AND vehicle_id IS NULL AND retired=0').get(token);
-        if(!available||db.prepare('SELECT id FROM qr_codes WHERE public_token=?').get(token))throw Error('QR ID is unavailable, already assigned, retired, or not generated by Super Admin: '+token);
+        const available=canUseSticker(currentUser,token);
+        if(!available||db.prepare('SELECT id FROM qr_codes WHERE public_token=?').get(token))throw Error('QR ID is unavailable, already assigned, retired, or not generated by Super Distributor: '+token);
       }
       const customerCode = 'LL-CUST-'+randomBytes(8).toString('hex').toUpperCase();
       const workflowStatus=isAdmin(currentUser)&&body.workflowStatus==='draft'?'draft':'pending';
@@ -376,12 +377,12 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
         `).run(customerDbId, documents.dlNumber, documents.dlExpiry || '', documents.dlStatus || 'verified', documents.dlFrontBase64 || '', documents.dlBackBase64 || '', currentUser.id);
       }
 
-      if (documents?.rcNumber) {
+      if (documents?.rcFileBase64 || documents?.rcNumber) {
         db.prepare(`
           INSERT INTO customer_documents (
             customer_id, doc_type, doc_number, verification_status, file_front_url, uploaded_by_user_id
-          ) VALUES (?, 'vehicle_rc', ?, ?, ?, ?)
-        `).run(customerDbId, documents.rcNumber, documents.rcStatus || 'verified', documents.rcFileBase64 || '', currentUser.id);
+          ) VALUES (?, 'aadhar', ?, ?, ?, ?)
+        `).run(customerDbId, String(documents.rcNumber||'').replace(/\D/g,'').slice(-4), documents.rcStatus || 'pending', documents.rcFileBase64 || '', currentUser.id);
       }
 
       // 3. Insert Vehicles & Associated Emergency Profiles, Contacts, QRs, Sticker Installations
@@ -432,7 +433,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
               currentUser.id
             );
         const vehicleDbId = Number(vRes.lastInsertRowid);
-        db.prepare("UPDATE vehicles SET photo_url=?,rc_photo_url=?,evidence_required=1,photo_review_status='pending',rc_review_status='pending' WHERE id=?").run(v.photoBase64,v.rcPhotoBase64,vehicleDbId);
+        db.prepare("UPDATE vehicles SET photo_url=?,rc_photo_url=?,engine_number=?,extra_photos=?,evidence_required=1,photo_review_status='pending',rc_review_status='pending' WHERE id=?").run(v.photoBase64,v.rcPhotoBase64,String(v.engine||'').slice(0,100),JSON.stringify(Array.isArray(v.extraPhotos)?v.extraPhotos.filter(readableEvidence).slice(0,5):[]),vehicleDbId);
 
         // Emergency Profile for this vehicle
         db.prepare(`
@@ -519,7 +520,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
         success: true,
         customerId: customerDbId,
         customerCode,
-        workflowStatus, message: 'Customer saved. QR remains inactive until Super Admin approval.'
+        workflowStatus, message: 'Customer saved. QR remains inactive until Super Distributor approval.'
       });
       return true;
     } catch (e: any) {
@@ -622,12 +623,12 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
   }
 
   // ==========================================
-  // 6. SUPER ADMIN MASTER DATA & STAFF CREATION
+  // 6. SUPER DISTRIBUTOR MASTER DATA & STAFF CREATION
   // ==========================================
   if (pathname === '/api/admin/master-data' && method === 'GET') {
     const user = getAuthenticatedUser(req);
     if (!user || user.role !== 'admin') {
-      sendJson(res, 403, { error: 'Super Admin privilege required' });
+      sendJson(res, 403, { error: 'Super Distributor privilege required' });
       return true;
     }
 
@@ -705,7 +706,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
   if (pathname === '/api/admin/staff' && method === 'POST') {
     const user = getAuthenticatedUser(req);
     if (!user || user.role !== 'admin') {
-      sendJson(res, 403, { error: 'Super Admin privilege required' });
+      sendJson(res, 403, { error: 'Super Distributor privilege required' });
       return true;
     }
     const body = await parseJsonBody(req);
@@ -731,7 +732,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
   if (staffToggleMatch && method === 'POST') {
     const user = getAuthenticatedUser(req);
     if (!user || user.role !== 'admin') {
-      sendJson(res, 403, { error: 'Super Admin privilege required' });
+      sendJson(res, 403, { error: 'Super Distributor privilege required' });
       return true;
     }
     const staffId = parseInt(staffToggleMatch[1], 10);
@@ -749,7 +750,7 @@ export async function handleApiRoute(req: IncomingMessage, res: ServerResponse, 
   if (adminRevokeMatch && method === 'POST') {
     const user = getAuthenticatedUser(req);
     if (!user || user.role !== 'admin') {
-      sendJson(res, 403, { error: 'Super Admin privilege required' });
+      sendJson(res, 403, { error: 'Super Distributor privilege required' });
       return true;
     }
     const qrId = parseInt(adminRevokeMatch[1], 10);

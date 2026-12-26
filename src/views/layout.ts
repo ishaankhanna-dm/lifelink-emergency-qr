@@ -218,8 +218,8 @@ export function renderLayout(title: string, bodyContent: string, currentPath: st
         <div>
           <h4 class="text-white font-semibold text-sm mb-3 uppercase tracking-wider">Internal Portals &amp; Demos</h4>
           <ul class="space-y-2 text-xs text-slate-400">
-            <li><a href="/login" class="hover:text-white transition">Staff &amp; Admin Login</a></li>
-            <li><a href="/admin" class="hover:text-white transition">Super Admin Center</a></li>
+            <li><a href="/login" class="hover:text-white transition">Distributor &amp; Super Distributor Login</a></li>
+            <li><a href="/admin" class="hover:text-white transition">Super Distributor Center</a></li>
             <li><a href="/staff" class="hover:text-white transition">Staff Registration Portal</a></li>
             <li><a href="/emergency/LL-DEMO-MH02-SAFE" class="hover:text-white transition">Sample Scan: MH 02 CL 4022 (Car)</a></li>
             <li><a href="/emergency/LL-DEMO-DL01-SAFE" class="hover:text-white transition">Sample Scan: DL 01 AB 1234 (SUV)</a></li>

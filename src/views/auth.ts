@@ -1,4 +1,4 @@
-// LIFE-LINK: Authentication Portal for Staff & Super Admin
+// LIFE-LINK: Authentication Portal for Staff & Super Distributor
 // Organization employees only (Customers do not log in)
 
 export function renderLoginPage(resetPage=false): string {
@@ -12,7 +12,7 @@ export function renderLoginPage(resetPage=false): string {
         <div class="w-12 h-12 bg-red-600 rounded-2xl flex items-center justify-center text-white mx-auto shadow-md shadow-red-500/20">
           <svg class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
         </div>
-        <h2 class="text-2xl font-black text-slate-900 dark:text-white tracking-tight">${resetPage?"Password reset":"Staff &amp; Admin Sign In"}</h2>
+        <h2 class="text-2xl font-black text-slate-900 dark:text-white tracking-tight">${resetPage?"Password reset":"Distributor &amp; Super Distributor Sign In"}</h2>
         <p class="text-xs text-slate-500 dark:text-slate-400">
           Official LIFE-LINK Operations Portal. Vehicle records and safety stickers are managed exclusively by authorized personnel.
         </p>
@@ -25,7 +25,7 @@ export function renderLoginPage(resetPage=false): string {
         </div>
         <div class="grid grid-cols-2 gap-2">
           <button type="button" onclick="fillDemo('9999999999', 'admin123')" class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200 hover:border-red-500 hover:text-red-600 transition shadow-sm text-center">
-            🛡️ Super Admin<br><span class="text-[10px] font-mono text-slate-400">9999999999</span>
+            🛡️ Super Distributor<br><span class="text-[10px] font-mono text-slate-400">9999999999</span>
           </button>
           <button type="button" onclick="fillDemo('9876543211', 'staff123')" class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200 hover:border-blue-500 hover:text-blue-600 transition shadow-sm text-center">
             📋 Field Staff<br><span class="text-[10px] font-mono text-slate-400">9876543211</span>
@@ -73,7 +73,7 @@ export function renderLoginPage(resetPage=false): string {
       <button id="forgot-toggle" type="button" onclick="location.href='/password-reset'" class="w-full text-center text-sm font-bold text-red-600 dark:text-red-400 hover:underline">Forgot password?</button>
       <form id="forgot-form" class="hidden rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3" onsubmit="forgotPassword(event)">
         <h3 class="font-black">Request a password reset</h3>
-        <p class="text-sm text-slate-500">Enter your registered email address or mobile number. A verified Super Admin or system owner will handle the request.</p>
+        <p class="text-sm text-slate-500">Enter your registered email address or mobile number. A verified Super Distributor or system owner will handle the request.</p>
         <label class="block text-sm font-bold">Registered email or mobile<input required maxlength="254" name="identifier" autocomplete="username" class="mt-1 w-full border border-slate-300 rounded-xl p-3 bg-slate-50 dark:bg-slate-800"></label>
         <button class="w-full py-3 bg-red-600 text-white rounded-xl font-bold text-sm">Request reset</button>
         <p id="forgot-status" role="status" class="text-sm"></p>

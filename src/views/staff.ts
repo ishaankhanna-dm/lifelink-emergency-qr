@@ -1,4 +1,4 @@
-// LIFE-LINK: Sub-User / Staff Portal
+// LIFE-LINK: Sub-User / Distributor Portal
 // For authorized field staff and registration officers
 
 export function renderStaffPage(staffUser: any): string {
@@ -12,7 +12,7 @@ export function renderStaffPage(staffUser: any): string {
           <div class="flex items-center space-x-2 text-xs font-bold text-red-600 uppercase tracking-wider mb-1">
             <span>LIFE-LINK Operations</span>
             <span>•</span>
-            <span class="text-slate-500 dark:text-slate-400">Sub-User Staff Portal</span>
+            <span class="text-slate-500 dark:text-slate-400">Sub-User Distributor Portal</span>
           </div>
           <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-3">
             <span>Welcome, ${staffUser.full_name || staffUser.name}</span>

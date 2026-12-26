@@ -1,5 +1,5 @@
 // LIFE-LINK: 8-Step Customer Registration Module
-// For Super Admin & Sub-Users / Staff
+// For Super Distributor & Sub-Users / Staff
 
 export function renderCustomerRegisterPage(currentUser: any): string {
   return `
@@ -91,7 +91,7 @@ export function renderCustomerRegisterPage(currentUser: any): string {
               <div class="space-y-1 text-center sm:text-left flex-1">
                 <label class="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider">Customer Photograph</label>
                 <p class="text-[11px] text-slate-500">Upload portrait photo for emergency paramedic verification.</p>
-                <input type="file" id="cust-photo" accept="image/*" onchange="previewImage(event, 'photo-preview-box')" class="text-xs text-slate-500 file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-red-50 file:text-red-700 hover:file:bg-red-100 cursor-pointer">
+                <input type="file" id="cust-photo" accept="image/*" onchange="previewImage(event, 'photo-preview-box')" class="text-xs text-slate-500 file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-red-50 file:text-red-700 hover:file:bg-red-100 cursor-pointer"><label class="inline-flex items-center rounded-lg border px-3 py-2 text-xs font-bold cursor-pointer">📷 Camera<input type="file" class="sr-only" accept="image/*" capture="environment" onchange="previewImage(event, 'photo-preview-box')"></label>
               </div>
             </div>
 
@@ -177,8 +177,8 @@ export function renderCustomerRegisterPage(currentUser: any): string {
         <!-- STEP 2: DOCUMENT UPLOAD & VERIFICATION -->
         <div id="step-panel-2" class="step-panel hidden space-y-6">
           <div class="border-b border-slate-100 dark:border-slate-800 pb-3">
-            <h2 class="text-lg font-black text-slate-900 dark:text-white">Step 2: Driving Licence &amp; Vehicle RC Verification</h2>
-            <p class="text-xs text-slate-500">Upload and inspect official government documents. DL &amp; RC files are stored securely and never exposed on public QR scans.</p>
+            <h2 class="text-lg font-black text-slate-900 dark:text-white">Step 2: Driving Licence &amp; Aadhaar Verification</h2>
+            <p class="text-xs text-slate-500">Upload and inspect official government documents. DL &amp; Aadhaar files are stored securely and never exposed on public QR scans.</p>
           </div>
 
           <!-- DL Section -->
@@ -206,7 +206,7 @@ export function renderCustomerRegisterPage(currentUser: any): string {
                 <label class="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider mb-1">Verification Status</label>
                 <select id="doc-dl-status" class="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-red-500 font-semibold">
                   <option value="verified" selected>Verified (Document Inspected)</option>
-                  <option value="pending">Pending Document Verification</option>
+                  <option value="pending" selected>Pending Document Verification</option>
                   <option value="rejected">Rejected / Incomplete</option>
                 </select>
               </div>
@@ -216,14 +216,14 @@ export function renderCustomerRegisterPage(currentUser: any): string {
               <div class="space-y-1">
                 <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300">DL Front Image / PDF</label>
                 <div class="flex items-center gap-3">
-                  <input type="file" id="doc-dl-front" accept="image/*,.pdf" onchange="previewImage(event, 'dl-front-box')" class="text-xs file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-200 dark:file:bg-slate-700 cursor-pointer">
+                  <input type="file" id="doc-dl-front" accept="image/*,.pdf" onchange="previewImage(event, 'dl-front-box')" class="text-xs file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-200 dark:file:bg-slate-700 cursor-pointer"><label class="inline-flex items-center rounded-lg border px-3 py-2 text-xs font-bold cursor-pointer">📷 Camera<input type="file" class="sr-only" accept="image/*" capture="environment" onchange="previewImage(event, 'dl-front-box')"></label>
                   <div id="dl-front-box" class="w-12 h-12 rounded-lg bg-slate-200 dark:bg-slate-700 flex items-center justify-center overflow-hidden flex-shrink-0 text-[9px] text-slate-400">Front</div>
                 </div>
               </div>
               <div class="space-y-1">
                 <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300">DL Back Image</label>
                 <div class="flex items-center gap-3">
-                  <input type="file" id="doc-dl-back" accept="image/*,.pdf" onchange="previewImage(event, 'dl-back-box')" class="text-xs file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-200 dark:file:bg-slate-700 cursor-pointer">
+                  <input type="file" id="doc-dl-back" accept="image/*,.pdf" onchange="previewImage(event, 'dl-back-box')" class="text-xs file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-200 dark:file:bg-slate-700 cursor-pointer"><label class="inline-flex items-center rounded-lg border px-3 py-2 text-xs font-bold cursor-pointer">📷 Camera<input type="file" class="sr-only" accept="image/*" capture="environment" onchange="previewImage(event, 'dl-back-box')"></label>
                   <div id="dl-back-box" class="w-12 h-12 rounded-lg bg-slate-200 dark:bg-slate-700 flex items-center justify-center overflow-hidden flex-shrink-0 text-[9px] text-slate-400">Back</div>
                 </div>
               </div>
@@ -235,22 +235,22 @@ export function renderCustomerRegisterPage(currentUser: any): string {
             <div class="flex items-center justify-between">
               <h3 class="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <span class="w-2 h-2 rounded-full bg-blue-600"></span>
-                2. Vehicle Registration Certificate (RC Smart Card)
+                2. Aadhaar (masked identity document)
               </h3>
               <span class="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-400">
-                Parivahan Match
+                Private identity document
               </span>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label class="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider mb-1">RC Registration Number *</label>
-                <input type="text" id="doc-rc-num" placeholder="e.g. MH 02 CL 4022" class="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-red-500 uppercase">
+                <label class="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider mb-1">Aadhaar last 4 digits (optional)</label>
+                <input type="text" id="doc-rc-num" maxlength="4" inputmode="numeric" pattern="[0-9]{4}" placeholder="Last 4 digits only" class="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-red-500 uppercase">
               </div>
               <div>
-                <label class="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider mb-1">RC Verification Status</label>
+                <label class="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider mb-1">Aadhaar Verification Status</label>
                 <select id="doc-rc-status" class="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-red-500 font-semibold">
-                  <option value="verified" selected>Verified (Smart Card &amp; Chassis Matched)</option>
+                  <option value="verified">Manually verified</option>
                   <option value="pending">Pending Document Verification</option>
                   <option value="rejected">Rejected</option>
                 </select>
@@ -258,10 +258,10 @@ export function renderCustomerRegisterPage(currentUser: any): string {
             </div>
 
             <div class="space-y-1 pt-2">
-              <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300">RC Smart Card Copy / Parivahan PDF</label>
+              <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300">Masked Aadhaar image or PDF (optional; use a copy with only the last four digits visible)</label>
               <div class="flex items-center gap-3">
-                <input type="file" id="doc-rc-file" accept="image/*,.pdf" onchange="previewImage(event, 'rc-file-box')" class="text-xs file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-200 dark:file:bg-slate-700 cursor-pointer">
-                <div id="rc-file-box" class="w-12 h-12 rounded-lg bg-slate-200 dark:bg-slate-700 flex items-center justify-center overflow-hidden flex-shrink-0 text-[9px] text-slate-400">RC File</div>
+                <input type="file" id="doc-rc-file" accept="image/*,.pdf" onchange="previewImage(event, 'rc-file-box')" class="text-xs file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-200 dark:file:bg-slate-700 cursor-pointer"><label class="inline-flex items-center rounded-lg border px-3 py-2 text-xs font-bold cursor-pointer">📷 Camera<input type="file" class="sr-only" accept="image/*" capture="environment" onchange="previewImage(event, 'rc-file-box')"></label>
+                <div id="rc-file-box" class="w-12 h-12 rounded-lg bg-slate-200 dark:bg-slate-700 flex items-center justify-center overflow-hidden flex-shrink-0 text-[9px] text-slate-400">Aadhaar</div><button type="button" class="border rounded-lg p-2 text-xs" onclick="manualAadhaar()">Fill from Aadhaar text</button>
               </div>
             </div>
           </div>
@@ -341,8 +341,8 @@ export function renderCustomerRegisterPage(currentUser: any): string {
                 </div>
 
                 <div class="sm:col-span-3">
-                  <label class="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider mb-1">Chassis / Engine Number</label>
-                  <input type="text" name="veh_chassis[]" placeholder="e.g. MAKGD3876X89102" class="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-red-500 uppercase">
+                  <label class="block text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider mb-1">Chassis Number</label>
+                  <input type="text" name="veh_chassis[]" placeholder="e.g. MAKGD3876X89102" class="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl p-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-red-500 uppercase"></div><div><label class="block text-xs font-bold mb-1">Engine Number</label><input name="veh_engine[]" class="w-full border rounded-xl p-2.5 text-xs dark:bg-slate-900" placeholder="Engine number">
                 </div>
               </div>
             </div>
@@ -740,7 +740,7 @@ export function renderCustomerRegisterPage(currentUser: any): string {
       const reader = new FileReader();
       reader.onload = function(e) {
         const base64 = e.target.result;
-        uploadedFiles[targetBoxId] = base64;
+        uploadedFiles[targetBoxId] = base64; if(targetBoxId==='rc-file-box' && file.type.startsWith('image/')) documentOCR(file,'aadhaar');
         const box = document.getElementById(targetBoxId);
         if (box) {
           box.innerHTML = '<img src="' + base64 + '" class="w-full h-full object-cover rounded-lg">';
@@ -805,6 +805,7 @@ export function renderCustomerRegisterPage(currentUser: any): string {
               </select>
             </div>
           </div>
+          <div><label class="block text-xs font-bold mb-1">Chassis Number</label><input name="veh_chassis[]" class="w-full border rounded-xl p-2.5 dark:bg-slate-900"></div><div><label class="block text-xs font-bold mb-1">Engine Number</label><input name="veh_engine[]" class="w-full border rounded-xl p-2.5 dark:bg-slate-900"></div>
         </div>
       \`;
       container.appendChild(card);
@@ -939,7 +940,7 @@ export function renderCustomerRegisterPage(currentUser: any): string {
             colour: vehColours[i] || 'Unknown',
             year: vehYears[i] || 2022,
             fuelType: vehFuels[i] || 'Petrol',
-            chassis: vehChassis[i] || ''
+            chassis: vehChassis[i] || '', engine: document.querySelectorAll('input[name="veh_engine[]"]')[i]?.value.trim() || ''
           });
         }
       }

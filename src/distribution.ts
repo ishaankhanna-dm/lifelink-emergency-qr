@@ -9,6 +9,7 @@ export function migrateDistribution(){
  col('qr_inventory','allocated_to','INTEGER');col('qr_inventory','allocated_at','TEXT');col('qr_inventory','downloaded_at','TEXT');
  col('vehicles','qr_enabled','INTEGER NOT NULL DEFAULT 1');col('vehicles','engine_number','TEXT');col('vehicles','extra_photos','TEXT DEFAULT E\'[]\''.replace("E'","'"));
  d.exec("CREATE TABLE IF NOT EXISTS sticker_batches(batch TEXT PRIMARY KEY,quantity INTEGER NOT NULL,requested_by INTEGER NOT NULL,requested_at TEXT DEFAULT CURRENT_TIMESTAMP,approved_by INTEGER,approved_at TEXT,alert TEXT NOT NULL DEFAULT 'EMERGENCY SCAN');CREATE TABLE IF NOT EXISTS activation_outbox(customer_id INTEGER NOT NULL,channel TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'queued',created_at TEXT DEFAULT CURRENT_TIMESTAMP,attempted_at TEXT,PRIMARY KEY(customer_id,channel),FOREIGN KEY(customer_id) REFERENCES customers(id) ON DELETE CASCADE);CREATE TRIGGER IF NOT EXISTS protect_sticker_inventory BEFORE DELETE ON qr_inventory BEGIN SELECT RAISE(ABORT,'Printed sticker IDs cannot be deleted');END;");
+ col('sticker_batches','cancelled_at','TEXT');col('sticker_batches','cancelled_by','INTEGER');
  d.exec("UPDATE qr_inventory SET allocated_to=(SELECT created_by_user_id FROM vehicles WHERE id=qr_inventory.vehicle_id) WHERE allocated_to IS NULL AND vehicle_id IS NOT NULL");
 }
 export function canUseSticker(user:R,token:string){
@@ -20,7 +21,7 @@ export function distributionAction(user:R,path:string,body:R){
  const d=db(),admin=isAdmin(user as any);
  const tx=(f:()=>any)=>{d.exec('BEGIN IMMEDIATE');try{const r=f();d.exec('COMMIT');return r}catch(e){d.exec('ROLLBACK');throw e}};
  if(path==='/api/operations/batches'){
-  const quantity=Number(body.count);if(![50,100,200].includes(quantity))throw Error('Choose 50, 100 or 200 stickers.');
+  const quantity=Number(body.count);if(!Number.isSafeInteger(quantity)||quantity<1||quantity>1000)throw Error('Enter a batch size from 1 to 1,000 stickers.');
   const alert=String(body.alert||'EMERGENCY SCAN').trim().slice(0,60)||'EMERGENCY SCAN';
   const batch=tx(()=>{const p=dateId(),prefix=p.year+p.month+p.day;const n=(d.prepare("SELECT count(*) n FROM sticker_batches WHERE batch LIKE ?").get(prefix+'-%') as R).n+1;const b=prefix+'-'+String(n).padStart(3,'0');d.prepare('INSERT INTO sticker_batches(batch,quantity,requested_by,alert) VALUES(?,?,?,?)').run(b,quantity,user.id,alert);logActivity(user.id,'request_sticker_batch','qr_batch',b,quantity+' stickers requested');return b;});
   return {status:201,data:{success:true,batch,count:quantity,pending:true}};
@@ -28,18 +29,55 @@ export function distributionAction(user:R,path:string,body:R){
  if(path==='/api/operations/batch-approve'){
   if(!admin)throw Error('Super Distributor approval required.');
   const batch=String(body.batch);
-  const count=tx(()=>{const b=d.prepare('SELECT * FROM sticker_batches WHERE batch=?').get(batch) as R;if(!b||b.approved_at)throw Error('Batch is not awaiting approval.');
+  const count=tx(()=>{const b=d.prepare('SELECT * FROM sticker_batches WHERE batch=?').get(batch) as R;if(!b||b.approved_at||b.cancelled_at)throw Error('Batch is not awaiting approval.');
     const p=dateId(),prefix=p.year+p.month+p.day;const ins=d.prepare('INSERT INTO qr_inventory(token,batch,generated_by) VALUES(?,?,?)');let i=0;
     while(i<b.quantity){const token=prefix+randomBytes(4).readUInt32BE().toString(36).toUpperCase().padStart(7,'0').slice(-5);if(d.prepare('SELECT token FROM qr_inventory WHERE token=? UNION SELECT public_token FROM qr_codes WHERE public_token=?').get(token,token))continue;ins.run(token,batch,b.requested_by);i++}
     d.prepare('UPDATE sticker_batches SET approved_at=CURRENT_TIMESTAMP,approved_by=? WHERE batch=?').run(user.id,batch);logActivity(user.id,'approve_sticker_batch','qr_batch',batch,i+' permanent QR IDs approved');return i;});
   return {status:200,data:{success:true,batch,count}};
  }
+ if(path==='/api/operations/batch-recover'){
+  if(user.owner!==true)throw Error('Website Owner access required.');
+  const batch=String(body.batch||''),created=String(body.created||''),alert=String(body.alert||'EMERGENCY SCAN').trim().slice(0,60)||'EMERGENCY SCAN';
+  if(!/^\d{6}-\d{3,6}$/.test(batch)||!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(created)||!Array.isArray(body.rows)||!body.rows.length||body.rows.length>1000)throw Error('Invalid existing batch backup.');
+  const rows=body.rows as R[],seen=new Set<string>();
+  const count=tx(()=>{if(d.prepare('SELECT batch FROM sticker_batches WHERE batch=? UNION SELECT batch FROM qr_inventory WHERE batch=?').get(batch,batch))throw Error('This batch already exists; recovery cannot overwrite any existing data.');
+    for(const r of rows){const token=String(r.token||'');if(!/^\d{6}[A-Z0-9]{5}$/.test(token)||seen.has(token)||d.prepare('SELECT token FROM qr_inventory WHERE token=? UNION SELECT public_token FROM qr_codes WHERE public_token=?').get(token,token))throw Error('Invalid or already existing QR ID: '+token);seen.add(token);if(r.target&&!d.prepare("SELECT id FROM users WHERE id=? AND role IN ('admin','manager','staff') AND removed_at IS NULL").get(Number(r.target)))throw Error('Missing allocation account '+r.target);}
+    d.prepare('INSERT INTO sticker_batches(batch,quantity,requested_by,requested_at,approved_by,approved_at,alert) VALUES(?,?,?,?,?,?,?)').run(batch,rows.length,user.id,created,user.id,created,alert);
+    const ins=d.prepare('INSERT INTO qr_inventory(token,batch,created_at,generated_by,allocated_to,allocated_at,downloaded_at) VALUES(?,?,?,?,?,?,?)');const hist=d.prepare('INSERT INTO qr_history_events(token,action,actor) VALUES(?,?,?)');
+    for(const r of rows){ins.run(r.token,batch,created,user.id,r.target?Number(r.target):null,r.target?created:null,r.printed===true?created:null);hist.run(r.token,'recovered_sticker_backup',user.id);}
+    logActivity(user.id,'recover_sticker_batch','qr_batch',batch,rows.length+' original QR IDs recovered from verified backup');return rows.length;});
+  return {status:200,data:{success:true,count}};
+ }
+ if(path==='/api/operations/batch-reset'){
+  if(!admin)throw Error('Super Distributor access required.');
+  const batch=String(body.batch||'');
+  const count=tx(()=>{const result=d.prepare("UPDATE sticker_batches SET cancelled_at=CURRENT_TIMESTAMP,cancelled_by=? WHERE approved_at IS NULL AND cancelled_at IS NULL AND NOT EXISTS(SELECT 1 FROM qr_inventory i WHERE i.batch=sticker_batches.batch)"+(batch?' AND batch=?':'')).run(user.id,...(batch?[batch]:[]));const n=Number(result.changes);if(n)logActivity(user.id,'cancel_sticker_batch_requests','qr_batch',batch||null,n+' pending requests cancelled; no sticker IDs changed');return n;});
+  return {status:200,data:{success:true,count}};
+ }
  if(path==='/api/operations/allocate'){
   if(!admin)throw Error('Super Distributor access required.');
-  const target=Number(body.target),batch=String(body.batch||'');const account=d.prepare("SELECT id,role FROM users WHERE id=? AND is_active=1 AND removed_at IS NULL AND role IN ('admin','manager','staff')").get(target);if(!account)throw Error('Choose an active distributor.');
-  const codes=Array.isArray(body.tokens)?[...new Set(body.tokens.map(String))]:[];if(codes.length>200)throw Error('Select up to 200 stickers.');
-  const count=tx(()=>{let n=0;if(codes.length){for(const token of codes){const r=d.prepare('UPDATE qr_inventory SET allocated_to=?,allocated_at=CURRENT_TIMESTAMP WHERE token=? AND vehicle_id IS NULL AND retired=0 AND allocated_to IS NULL').run(target,token);if(!r.changes)throw Error('Sticker already allocated, retired or unavailable: '+token);n+=Number(r.changes)}}else if(batch){n=Number(d.prepare('UPDATE qr_inventory SET allocated_to=?,allocated_at=CURRENT_TIMESTAMP WHERE batch=? AND vehicle_id IS NULL AND retired=0 AND allocated_to IS NULL').run(target,batch).changes)}if(!n)throw Error('No unallocated stickers selected.');logActivity(user.id,'allocate_stickers','qr_batch',batch,n+' stickers allotted to account '+target);return n;});
-  return {status:200,data:{success:true,count}};
+  const target=Number(body.target),batch=String(body.batch||'');
+  const codes=Array.isArray(body.tokens)?[...new Set(body.tokens.map(String))]:[];
+  if(codes.length>200)throw Error('Select up to 200 stickers or use quantity allocation.');
+  const byQuantity=body.quantity!==undefined,quantity=Number(body.quantity);
+  if(byQuantity&&(!Number.isSafeInteger(quantity)||quantity<1))throw Error('Enter a positive whole-number quantity.');
+  const batches=Array.isArray(body.batches)?[...new Set(body.batches.map(String))]:[];
+  if(batches.length>500||batches.some(b=>!b||b.length>100))throw Error('Invalid batch selection.');
+  if(byQuantity&&(codes.length||batch))throw Error('Choose one allocation method.');
+  const available="allocated_to IS NULL AND vehicle_id IS NULL AND assigned_at IS NULL AND retired=0 AND NOT EXISTS(SELECT 1 FROM qr_codes q WHERE q.public_token=qr_inventory.token)";
+  const result=tx(()=>{
+    const account=d.prepare("SELECT id,role FROM users WHERE id=? AND is_active=1 AND removed_at IS NULL AND role IN ('admin','manager','staff')").get(target);if(!account)throw Error('Choose an active distributor.');
+    let rows:R[]=[];
+    if(codes.length){rows=codes.map(token=>{const r=d.prepare('SELECT token,batch FROM qr_inventory WHERE token=? AND '+available).get(token) as R;if(!r)throw Error('Sticker already allocated, assigned, retired or unavailable: '+token);return r;});}
+    else if(byQuantity){const where=available+(batches.length?' AND batch IN ('+batches.map(()=>'?').join(',')+')':'');const stock=Number((d.prepare('SELECT count(*) n FROM qr_inventory WHERE '+where).get(...batches) as R).n);if(quantity>stock)throw Error('Only '+stock+' unallocated stickers available in the selected batches. No changes made.');rows=d.prepare('SELECT token,batch FROM qr_inventory WHERE '+where+' ORDER BY created_at ASC,batch ASC,token ASC LIMIT ?').all(...batches,quantity) as R[];}
+    else if(batch){rows=d.prepare('SELECT token,batch FROM qr_inventory WHERE batch=? AND '+available+' ORDER BY token').all(batch) as R[];}
+    if(!rows.length)throw Error('No unallocated stickers selected.');
+    const update=d.prepare('UPDATE qr_inventory SET allocated_to=?,allocated_at=CURRENT_TIMESTAMP WHERE token=? AND '+available),history=d.prepare('INSERT INTO qr_history_events(token,action,actor) VALUES(?,?,?)');
+    const affected=new Set<string>();for(const r of rows){if(!update.run(target,r.token).changes)throw Error('Sticker stock changed. Refresh and try again.');history.run(r.token,'allotted_to_distributor',user.id);affected.add(r.batch);}
+    logActivity(user.id,'allocate_stickers','qr_batch',batch||null,rows.length+' stickers allotted to account '+target+' across batches: '+[...affected].join(', '));
+    return {count:rows.length,batches:[...affected]};
+  });
+  return {status:200,data:{success:true,...result}};
  }
  if(path==='/api/operations/qr-toggle'){
   const id=Number(body.vehicleId),enabled=body.enabled===true?1:body.enabled===false?0:-1;
